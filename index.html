@@ -2728,7 +2728,7 @@ function perfilVisto(){
 function aplicarTelasPerfil(){
   const pf = perfilVisto(), ocultas = pf==='RH' ? [] : ((PAINEL.exibir.telas || {})[pf] || []);
   TELAS_PERFIL.forEach(([id])=>{ const el = $(id); if(el) el.classList.toggle('oculto-perfil', ocultas.includes(id)); });
-  if(typeof setVista==='function' && SESSAO) setVista(VISTA);
+  if(typeof atualizarMenusVista==='function' && SESSAO) atualizarMenusVista();   // nunca setVista aqui: rolaria a página ao topo
 }
 async function carregarPainelRemoto(){
   if(!API_URL || !SESSAO) return;
@@ -4685,7 +4685,50 @@ function regraFolgaTurnos(x){
 }
 const ORDEM_CARGO = {Gerente:0, Subgerente:1, Trainee:2, Assistente:3, Auxiliar:4};
 function ordenarEquipe(){ if(S && S.equipe) S.equipe.sort((a,b)=>(ORDEM_CARGO[a.cargo] ?? 9) - (ORDEM_CARGO[b.cargo] ?? 9)); }
+// Tela parada: o redesenho muda a altura dos quadros (análise, avisos, situação...). Guarda o quadro que está no meio
+// da tela e, depois de redesenhar, devolve ele ao mesmo lugar (a página não "pula" a cada clique na grade).
+function ancoraTela(){
+  if(window.scrollY < 1) return null;
+  const meio = innerHeight / 2; let melhor = null;
+  for(const el of document.querySelectorAll('main > *')){
+    if(el.offsetParent===null || el.id==='espacoRolagem') continue; const r = el.getBoundingClientRect();
+    if(r.top <= meio && r.bottom > meio) return {el, top:r.top};
+    if(!melhor && r.bottom > 0) melhor = {el, top:r.top};
+  }
+  return melhor;
+}
+function restaurarAncora(a){
+  if(!a || !a.el.isConnected || a.el.offsetParent===null) return;
+  for(let k = 0; k < 4; k++){
+    const d = a.el.getBoundingClientRect().top - a.top;
+    if(Math.abs(d) < 1) return;
+    // a página encolheu abaixo de onde a pessoa está (ex.: resultado do simulador sumiu): um espaço no fim segura a tela
+    const falta = window.scrollY + d - (document.documentElement.scrollHeight - innerHeight);
+    if(d > 0 && falta > 0){ let es = $('espacoRolagem'); if(!es){ es = document.createElement('div'); es.id = 'espacoRolagem'; es.setAttribute('aria-hidden','true'); document.querySelector('main').appendChild(es); }
+      es.style.height = (Math.ceil(falta) + (parseFloat(es.style.height)||0)) + 'px'; }
+    window.scrollBy({top:d, left:0, behavior:'instant'});
+  }
+}
+// rolagem pedida pelo sistema (menu lateral, ir para o detalhe do dia...): essa sim pode mover a tela
+let ROLAGEM_PEDIDA = 0;
+(()=>{ const sv = Element.prototype.scrollIntoView, st = window.scrollTo.bind(window);
+  Element.prototype.scrollIntoView = function(){ if(!this.closest || !this.closest('#navMob')) ROLAGEM_PEDIDA = performance.now(); return sv.apply(this, arguments); };
+  window.scrollTo = function(){ ROLAGEM_PEDIDA = performance.now(); return st.apply(null, arguments); }; })();
+// clique/escolha dentro da página: o quadro clicado fica no mesmo lugar depois que tudo redesenha (2 quadros de tela,
+// porque a grade redesenha no próximo quadro)
+function ancorarEvento(e){
+  const card = e.target && e.target.closest && e.target.closest('main > *'); if(!card || card.id==='espacoRolagem' || window.scrollY < 1) return;
+  const a = {el:card, top:card.getBoundingClientRect().top}, t0 = performance.now();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(ROLAGEM_PEDIDA < t0) restaurarAncora(a); }));
+}
+['mousedown','click','change'].forEach(tp=>document.addEventListener(tp, ancorarEvento, true));
+// o espaço que segurou a tela some quando sai de vista (abaixo da janela): tirar ali não mexe no que a pessoa vê
+window.addEventListener('scroll', ()=>{ const es = $('espacoRolagem'); if(es && parseFloat(es.style.height) > 0 && es.getBoundingClientRect().top > innerHeight) es.style.height = '0'; }, {passive:true});
 function render(semCarimbo){
+  const ancora = ancoraTela();
+  try{ return renderCorpo(semCarimbo); } finally { restaurarAncora(ancora); }
+}
+function renderCorpo(semCarimbo){
   ordenarEquipe();
   const V = validar(); const {dias, porPessoa, cob} = V;
   const [y,m] = S.mes.split('-').map(Number);
@@ -5373,12 +5416,24 @@ function setVista(v, rolarAte){
   marcarVistas();
   if(!NOME_VISTA[v] || !vistaDisponivel(v)) v = 'escala';
   VISTA = v; try{ localStorage.setItem('xambre.escala5x2.vista', v); }catch(e){}
+  const esp = $('espacoRolagem'); if(esp) esp.style.height = '0';   // tela nova: sem o espaço que segurava a rolagem
   document.querySelectorAll('main > [data-vista]').forEach(el=>el.classList.toggle('fora-vista', !el.dataset.vista.split(' ').includes(v)));
   const sel = $('vistaSel'); if(sel){ sel.innerHTML = Object.keys(NOME_VISTA).filter(vistaDisponivel).map(k=>`<option value="${k}" ${k===v?'selected':''}>${NOME_VISTA[k]}</option>`).join(''); }
   if(v==='fluxo') renderMovimento();
   if(v==='folgasger') carregarCalGer();
   const alvo = rolarAte && $(rolarAte);
   if(alvo && !(rolarAte==='cardLoja' && v!=='escala')) alvo.scrollIntoView({behavior:'smooth', block:'start'}); else window.scrollTo({top:0});
+  atualizarLateral(); renderNavMob(); MENUS_CHAVE = Object.keys(NOME_VISTA).filter(vistaDisponivel).join();
+}
+// telas disponíveis mudaram (ex.: engrenagem escondeu uma tela do perfil): atualiza só os menus, SEM trocar de tela e
+// SEM rolar a página (é chamado a cada redesenho da escala; rolar aqui fazia cada clique na grade voltar ao topo)
+let MENUS_CHAVE = '';
+function atualizarMenusVista(){
+  const disp = Object.keys(NOME_VISTA).filter(vistaDisponivel), chave = disp.join();
+  if(chave === MENUS_CHAVE) return;
+  MENUS_CHAVE = chave;
+  if(!disp.includes(VISTA)){ setVista('escala'); return; }   // a tela aberta deixou de existir para este perfil: aí sim troca
+  const sel = $('vistaSel'); if(sel) sel.innerHTML = disp.map(k=>`<option value="${k}" ${k===VISTA?'selected':''}>${NOME_VISTA[k]}</option>`).join('');
   atualizarLateral(); renderNavMob();
 }
 $('latItens').innerHTML = NAV.map(n=>n.length===1 ? `<div class="lat-grupo">${esc(n[0].slice(2))}</div>` : `<a href="#${n[0]}" class="lat-item" data-alvo="${n[0]}" data-vista-ir="${n[3]}">${ic(n[1])}${n[2]}</a>`).join('');
