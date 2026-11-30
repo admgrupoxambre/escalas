@@ -1478,6 +1478,47 @@ const DOM_JANELA = ['13:00','20:00'];
 // O que o RH escolhe na engrenagem: o que aparece para cada perfil, padrões de horário (com "vale a partir de"),
 // tipos de escala por período, dias de shopping fechado e tema. No portal vem do banco (painel.get) e vale para
 // todos; fora do portal fica neste navegador. Os valores padrão são os de sempre (os cálculos não mudam).
+// Cidade de cada shopping (lista do RH de 30/11/2026). A engrenagem (aba Feriados) pode trocar.
+const CIDADE_LOJA_PADRAO = {
+  'AFEET 008':'Santo André/SP', 'AFEET 009':'São Paulo/SP', 'AFEET 027':'São Paulo/SP', 'AFEET 043':'São Paulo/SP',
+  'AFEET 049':'Taboão da Serra/SP', 'AFEET 076':'São Paulo/SP', 'AFEET 090':'Barueri/SP', 'AFEET 093':'São Paulo/SP',
+  'AFEET 106':'São Paulo/SP', 'AFEET 126':'São Bernardo do Campo/SP', 'AFEET 163':'São Paulo/SP', 'AFEET 166':'Belo Horizonte/MG',
+  'AFEET 169':'Belo Horizonte/MG', 'AFEET 188':'Florianópolis/SC', 'AFEET 203':'Belo Horizonte/MG', 'AFEET 204':'Belo Horizonte/MG',
+  'AWK 03':'Santo André/SP', 'AWK 12':'São Paulo/SP', 'AWK 13':'São Paulo/SP', 'AWK 16':'São Paulo/SP', 'AWK 18':'São Paulo/SP',
+  'AWK 25':'São Paulo/SP', 'AWK 36':'São Paulo/SP', 'AWK 40':'Mauá/SP', 'AWK 48':'Taboão da Serra/SP', 'AWK 53':'São Bernardo do Campo/SP',
+  'AWK 57':'São Paulo/SP', 'AWK 63':'Contagem/MG', 'AWK 64':'Belo Horizonte/MG', 'AWK 65':'Belo Horizonte/MG', 'AWK 69':'São Paulo/SP',
+  'AWK 89':'Belo Horizonte/MG'
+};
+// Feriados em que o shopping abre com horário de domingo (os nacionais estão em feriadosNacionais).
+// quando: 'MM-DD' (data fixa) ou 'P+60' / 'P-9' (dias depois/antes da Páscoa). onde: 'UF:SP' (estado) ou 'Cidade/UF'.
+// Fontes oficiais (2026): SP Decreto 64.862/2025; Santo André Res. 13/2025-SE (Decreto 18.501/2025); São Bernardo Decreto 23.107/2025
+// e Lei 2.241/1976; Mauá Portaria 08/2026 da Câmara; Barueri Decreto 10.264/2025; Contagem Decreto 1.829/2026; Belo Horizonte Lei 1.327/1967
+// e Decreto 19.410 (PBH); Florianópolis Decreto 28.928/2026; Taboão da Serra Decreto 09/2025 (o de 2026, nº 228/2025, não pôde ser lido).
+const FERIADOS_PADRAO = [
+  {quando:'07-09', nome:'Revolução Constitucionalista', onde:'UF:SP'},
+  {quando:'01-25', nome:'Aniversário de São Paulo', onde:'São Paulo/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'São Paulo/SP'},
+  {quando:'04-08', nome:'Aniversário de Santo André', onde:'Santo André/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Santo André/SP'},
+  {quando:'08-20', nome:'Aniversário de São Bernardo do Campo', onde:'São Bernardo do Campo/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'São Bernardo do Campo/SP'},
+  {quando:'12-08', nome:'Aniversário de Mauá', onde:'Mauá/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Mauá/SP'},
+  {quando:'02-19', nome:'Emancipação de Taboão da Serra', onde:'Taboão da Serra/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Taboão da Serra/SP'},
+  {quando:'10-01', nome:'Amor Misericordioso de Deus', onde:'Taboão da Serra/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Barueri/SP'},
+  {quando:'06-24', nome:'São João Batista (padroeiro)', onde:'Barueri/SP'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Belo Horizonte/MG'},
+  {quando:'08-15', nome:'Assunção / N. Sra. da Boa Viagem', onde:'Belo Horizonte/MG'},
+  {quando:'12-08', nome:'Imaculada Conceição', onde:'Belo Horizonte/MG'},
+  {quando:'P-9', nome:'Jubileu de N. Sra. das Dores', onde:'Contagem/MG'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Contagem/MG'},
+  {quando:'03-23', nome:'Aniversário de Florianópolis', onde:'Florianópolis/SC'},
+  {quando:'P+60', nome:'Corpus Christi', onde:'Florianópolis/SC'},
+];
+const QUANDO_OK = q => { q = String(q||''); const m = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(q); return m ? +m[2] <= [31,29,31,30,31,30,31,31,30,31,30,31][+m[1]-1] : /^P[+-]\d{1,3}$/.test(q); };
+const ONDE_OK = o => /^(BR|UF:[A-Z]{2}|[^/]{2,60}\/[A-Z]{2})$/.test(String(o||''));
 const PAINEL_PADRAO = {
   exibir: {horarios:false, vendedores:true, telas:{GERENTE:[], SUPERVISOR:[], OPERACOES:[]}},
   // antes da 1ª data vale a 6x1
@@ -1488,6 +1529,9 @@ const PAINEL_PADRAO = {
     {desde:'', regime:'6x1', ABE:TURNOS_6X1.ABE.slice(), INT:TURNOS_6X1.INT.slice(), FEC:TURNOS_6X1.FEC.slice(), sab:null, DOM:DOM_JANELA.slice(), intervalo:60},
   ],
   fechados: [{dm:'12-25', nome:'Natal'}, {dm:'01-01', nome:'Confraternização Universal'}],
+  // feriados com horário de domingo (o shopping abre): no dia, quem trabalha faz DOM, como num domingo
+  feriados: FERIADOS_PADRAO.map(f=>Object.assign({}, f)),
+  cidades: {},   // loja → 'Cidade/UF' (o que não estiver aqui usa CIDADE_LOJA_PADRAO)
   tema: {paleta:'laranja', modo:''}
 };
 const CHAVE_PAINEL = 'xambre.escala5x2.painel';
@@ -1507,6 +1551,9 @@ function normalizarPainel(p){
     .sort((a,b)=>String(a.desde).localeCompare(String(b.desde)));
   ['5x2','6x1'].forEach(rg=>{ if(!r.horarios.some(h=>h.regime===rg && !h.desde)) r.horarios.unshift(clonar(PAINEL_PADRAO.horarios.find(h=>h.regime===rg))); });
   r.fechados = (Array.isArray(r.fechados) ? r.fechados : []).filter(f=>f && /^\d{2}-\d{2}$/.test(f.dm));
+  r.feriados = (Array.isArray(r.feriados) ? r.feriados : []).filter(f=>f && QUANDO_OK(f.quando) && ONDE_OK(f.onde))
+    .map(f=>({quando:f.quando, nome:String(f.nome||'').trim().slice(0,60) || 'Feriado', onde:String(f.onde).trim()}));
+  r.cidades = r.cidades && typeof r.cidades==='object' && !Array.isArray(r.cidades) ? r.cidades : {};
   r.tema = Object.assign({paleta:'laranja', modo:''}, r.tema || {});
   return r;
 }
@@ -1524,7 +1571,7 @@ const CODIGOS = [
   {c:'ABE', cls:'c-ABE', rot:'ABE', desc:'Abertura', tipo:'trab'},
   {c:'INT', cls:'c-INT', rot:'INT', desc:'Intermediário', tipo:'trab'},
   {c:'FEC', cls:'c-FEC', rot:'FEC', desc:'Fechamento', tipo:'trab'},
-  {c:'DOM', cls:'c-DOM', rot:'DOM', desc:'Domingo', tipo:'trab'},
+  {c:'DOM', cls:'c-DOM', rot:'DOM', desc:'Domingo e feriado', tipo:'trab'},
   {c:'FO',  cls:'c-FO',  rot:'FO',  desc:'Folga', tipo:'folga'},
   {c:'FF',  cls:'c-FF',  rot:'FF',  desc:'Folga feriado', tipo:'folga'},
   {c:'DAY', cls:'c-DAY', rot:'🎉',  desc:'Folga aniversário (Dayoff)', tipo:'folga'},
@@ -2708,6 +2755,27 @@ document.addEventListener('click', async e=>{
 function normHora(v){ v = String(v||'').trim().replace(/[hH.]/, ':'); let m = v.match(/^(\d{1,2}):(\d{2})$/) || v.match(/^(\d{1,2})(\d{2})$/); return m ? String(m[1]).padStart(2,'0') + ':' + m[2] : v; }
 function campoHora(i, k, sab, p, f, rotulo){ return `<input type="text" inputmode="numeric" maxlength="5" placeholder="hh:mm" autocomplete="off" class="cfg-hora" aria-label="${esc(rotulo)}" data-hr="${i}" data-c="${k}" data-sab="${sab?1:''}" data-p="${p}" value="${esc(f?f[p]:'')}">`; }
 document.addEventListener('focusout', e=>{ const t = e.target; if(t && t.classList && t.classList.contains('cfg-hora')){ const v = normHora(t.value); if(v !== t.value) t.value = v; } });
+// feriados: "DD/MM" ou "Páscoa+60" na tela; 'MM-DD' ou 'P+60' gravado. Onde: "São Paulo/SP", "Estado SP" ou "Todo o Brasil".
+const quandoTxt = q => /^\d{2}-\d{2}$/.test(q) ? q.slice(3) + '/' + q.slice(0,2) : (/^P[+-]\d+$/.test(q) ? 'Páscoa' + q.slice(1) : q);
+function quandoDe(t){ t = String(t||'').trim(); let m = t.match(/^(\d{1,2})\/(\d{1,2})$/); if(m) return String(+m[2]).padStart(2,'0') + '-' + String(+m[1]).padStart(2,'0');
+  m = t.match(/^p[aá]scoa\s*([+-])\s*(\d{1,3})$/i); return m ? 'P' + m[1] + (+m[2]) : t; }
+const ondeTxt = o => o==='BR' ? 'Todo o Brasil' : (/^UF:/.test(o) ? 'Estado ' + o.slice(3) : o);
+function ondeDe(t){ t = String(t||'').trim().replace(/\s+/g, ' '); if(/^todo o brasil$/i.test(t)) return 'BR';
+  let m = t.match(/^(?:estado\s+)?([A-Za-z]{2})$/i); if(m) return 'UF:' + m[1].toUpperCase();
+  m = t.match(/^([^/]{2,60})\/\s*([A-Za-z]{2})$/); return m ? m[1].trim() + '/' + m[2].toUpperCase() : t; }
+// feriados de uma loja no ano com o rascunho (prévia da aba, antes de salvar)
+function cfgFeriadosLoja(loja, ano){
+  const cid = (CFG_RASC.cidades||{})[loja] || CIDADE_LOJA_PADRAO[loja] || '', uf = ufDaCidade(cid), out = [];
+  for(const r of CFG_RASC.feriados){ if(!QUANDO_OK(r.quando) || !ONDE_OK(r.onde)) continue;
+    if(r.onde==='BR' || (uf && r.onde==='UF:'+uf) || (cid && r.onde.toLowerCase()===cid.toLowerCase())){ const k = dataRegra(r.quando, ano); if(k) out.push([k, r.nome]); } }
+  return out.sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>k.slice(3)+'/'+k.slice(0,2)+' '+n);
+}
+function cfgAtualizarPrevia(){
+  const ano = +(S && S.mes ? S.mes.slice(0,4) : new Date().getFullYear());
+  document.querySelectorAll('#cfgCorpo [data-cd]').forEach(inp=>{ const cel = inp.closest('tr') && inp.closest('tr').querySelector('[data-previa]'); if(!cel) return;
+    const cid = (CFG_RASC.cidades||{})[inp.dataset.cd] || CIDADE_LOJA_PADRAO[inp.dataset.cd] || '';
+    cel.textContent = cfgFeriadosLoja(inp.dataset.cd, ano).join(' · ') || (cid ? 'nenhum' : 'informe a cidade'); });
+}
 let CFG_RASC = null, CFG_LOJAS = null, CFG_ABA = 'exibir', PAINEL_EM_VISTO = null; // null = ainda não consultou o banco nesta sessão
 const PERFIS_TELA = [['GERENTE','Gerente'], ['SUPERVISOR','Supervisor'], ['OPERACOES','Gerente de Operações']];
 // telas que cada perfil pode ter (a Escala do mês e a Grade são o essencial e ficam sempre)
@@ -2717,7 +2785,7 @@ const TELAS_PERFIL = [
   ['cardDiag','O que não fechou',['GERENTE']], ['cardContest','Contestações',['GERENTE']], ['cardAlertas','Alertas da escala',['GERENTE']],
   ['cardMovimento','Fluxo e vendedores',['GERENTE','SUPERVISOR','OPERACOES']], ['cardVG','Visão geral',['SUPERVISOR','OPERACOES']],
   ['cardCalGer','Folgas dos gerentes',['SUPERVISOR','OPERACOES']], ['cardIntel','Inteligência de Escalas',['SUPERVISOR','OPERACOES']]];
-const ABAS_CFG = [['exibir','Exibição'], ['horarios','Horários'], ['regimes','Tipos de escala'], ['fechados','Shopping fechado'], ['lojas','Lojas e supervisores'], ['tema','Tema'], ['mais','Mais']];
+const ABAS_CFG = [['exibir','Exibição'], ['horarios','Horários'], ['regimes','Tipos de escala'], ['fechados','Shopping fechado'], ['feriados','Feriados'], ['lojas','Lojas e supervisores'], ['tema','Tema'], ['mais','Mais']];
 
 // perfil de quem está vendo agora (inclusive "Ver como" e a prévia do gerente)
 function perfilVisto(){
@@ -2784,6 +2852,22 @@ function renderCfg(){
         P.fechados.map((f,i)=>`<tr><td><input data-fc="${i}" data-k="dm" value="${esc(f.dm.slice(3)+'/'+f.dm.slice(0,2))}" placeholder="25/12" maxlength="5" style="width:90px"></td><td><input data-fc="${i}" data-k="nome" value="${esc(f.nome)}" maxlength="60"></td><td style="text-align:right"><button class="btn peq fant" type="button" data-fcdel="${i}">Remover</button></td></tr>`).join('')
         || '<tr><td colspan="3" class="nuvem">Nenhum dia.</td></tr>'}</tbody></table></div>
       <div class="linha" style="margin-top:12px"><button class="btn" type="button" data-fcnovo>Novo dia</button></div>`;
+  } else if(CFG_ABA==='feriados'){
+    const ano = +(S && S.mes ? S.mes.slice(0,4) : new Date().getFullYear()), lojas = cfgListaLojas();
+    const nac = Object.entries(feriadosNacionais(ano)).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>k.slice(3)+'/'+k.slice(0,2)+' '+n).join(' · ');
+    const cidades = [...new Set(Object.values(CIDADE_LOJA_PADRAO).concat(Object.values(P.cidades||{}), P.feriados.map(f=>f.onde).filter(o=>/\//.test(o))))].sort();
+    const ufs = [...new Set(cidades.map(ufDaCidade).filter(Boolean))].sort();
+    c.innerHTML = `<h3>Feriados com o shopping aberto</h3><div class="dica" style="margin:0 0 10px">No feriado a escala funciona como num domingo: quem trabalha faz <b>DOM</b> (horário de domingo, aba Horários), vale o mínimo de pessoas do domingo (%) e pelo menos um responsável na loja; quem não trabalha fica de folga (conta como a folga da semana) e a semana não é cobrada por horas a menos. O gerador ("Gerar sugestão") já monta assim. Dia em que o shopping fecha fica na aba "Shopping fechado".</div>
+      <p class="nuvem" style="margin:0 0 10px"><b>Nacionais</b> (todas as lojas, por lei) em ${ano}: ${esc(nac)}</p>
+      <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Quando</th><th>Nome</th><th>Onde vale</th><th></th></tr></thead><tbody>${
+        P.feriados.map((f,i)=>`<tr><td><input data-fr="${i}" data-k="quando" value="${esc(quandoTxt(f.quando))}" placeholder="DD/MM ou Páscoa+60" maxlength="12" style="width:130px" aria-label="Quando"></td><td><input data-fr="${i}" data-k="nome" value="${esc(f.nome)}" maxlength="60" aria-label="Nome do feriado" style="width:100%;min-width:260px"></td><td><input data-fr="${i}" data-k="onde" value="${esc(ondeTxt(f.onde))}" list="cfgOndes" maxlength="64" placeholder="Cidade/UF ou Estado SP" aria-label="Onde vale"></td><td style="text-align:right"><button class="btn peq fant" type="button" data-frdel="${i}">Remover</button></td></tr>`).join('')
+        || '<tr><td colspan="4" class="nuvem">Nenhum feriado estadual ou municipal.</td></tr>'}</tbody></table></div>
+      <datalist id="cfgOndes">${cidades.map(x=>`<option value="${esc(x)}">`).join('')}${ufs.map(u=>`<option value="Estado ${u}">`).join('')}<option value="Todo o Brasil"></datalist>
+      <div class="linha" style="margin-top:12px"><button class="btn" type="button" data-frnovo>Novo feriado</button></div>
+      <div class="dica" style="margin:8px 0 0">Data fixa: <b>DD/MM</b> (ex.: 25/01). Data que muda todo ano: <b>Páscoa+60</b> (Corpus Christi), <b>Páscoa-2</b> (Sexta-feira Santa), <b>Páscoa-9</b> (Jubileu de N. Sra. das Dores, Contagem).</div>
+      <h3>Cidade de cada loja</h3><div class="dica" style="margin:0 0 10px">Os feriados da cidade e do estado valem para a loja. Ao lado, os feriados estaduais e municipais da loja em ${ano}.</div>
+      <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Loja</th><th>Shopping</th><th>Cidade/UF</th><th>Feriados da loja em ${ano}</th></tr></thead><tbody>${
+        lojas.map(l=>{ const cid = (P.cidades||{})[l.cod] || CIDADE_LOJA_PADRAO[l.cod] || ''; return `<tr><td><b>${esc(l.cod)}</b></td><td><span class="nuvem">${esc(l.shopping||'—')}</span></td><td><input data-cd="${esc(l.cod)}" value="${esc(cid)}" list="cfgOndes" maxlength="64" placeholder="Cidade/UF" aria-label="Cidade da loja ${esc(l.cod)}" style="width:190px"></td><td class="nuvem" style="font-size:12.5px" data-previa>${esc(cfgFeriadosLoja(l.cod, ano).join(' · ') || (cid ? 'nenhum' : 'informe a cidade'))}</td></tr>`; }).join('')}</tbody></table></div>`;
   } else if(CFG_ABA==='lojas'){
     const lojas = cfgListaLojas(), sups = cfgSupervisores();
     c.innerHTML = `<h3>Lojas</h3><div class="dica" style="margin:0 0 10px">As lojas vêm do quadro de colaboradores. Aqui você inclui uma loja que ainda não está no quadro, desativa uma loja (some das listas, não apaga nada) e ajusta shopping, região e supervisor. O supervisor que tem acesso com lojas marcadas em Acessos prevalece sobre este campo.</div>
@@ -2850,12 +2934,15 @@ document.addEventListener('input', e=>{
     else if(t.dataset.k==='intervalo') h.intervalo = +t.value || 0;
     else h[t.dataset.k] = t.value;
   } else if(t.dataset.rg!=null) CFG_RASC.regimes[+t.dataset.rg][t.dataset.k] = t.value;
+  else if(t.dataset.fr!=null){ const f = CFG_RASC.feriados[+t.dataset.fr]; if(t.dataset.k==='quando') f.quando = quandoDe(t.value); else if(t.dataset.k==='onde') f.onde = ondeDe(t.value); else f.nome = t.value; }
+  else if(t.dataset.cd!=null){ const v = ondeDe(t.value); CFG_RASC.cidades = CFG_RASC.cidades || {}; if(!t.value.trim() || v===CIDADE_LOJA_PADRAO[t.dataset.cd]) delete CFG_RASC.cidades[t.dataset.cd]; else CFG_RASC.cidades[t.dataset.cd] = v; }
   else if(t.dataset.fc!=null){ const f = CFG_RASC.fechados[+t.dataset.fc];
     if(t.dataset.k==='dm'){ const m = t.value.match(/^(\d{1,2})\/(\d{1,2})$/); f.dm = m ? String(+m[2]).padStart(2,'0') + '-' + String(+m[1]).padStart(2,'0') : 'x'; } else f.nome = t.value; }
   else if(t.dataset.lj!=null && t.type!=='checkbox'){ const o = CFG_LOJAS[t.dataset.lj] = CFG_LOJAS[t.dataset.lj] || {}; if(t.dataset.k==='supervisor'){ o.supervisor = t.value; o.supervisorCadastro = t.value; } else o[t.dataset.k] = t.value; }
 });
 document.addEventListener('change', e=>{
   const t = e.target; if(!CFG_RASC || !t.closest || !t.closest('#cfgPainel')) return;
+  if(t.dataset.fr!=null || t.dataset.cd!=null){ cfgAtualizarPrevia(); return; }   // só a coluna da prévia (não tira o foco do próximo campo)
   if(t.dataset.cfg){ CFG_RASC.exibir[t.dataset.cfg] = t.checked; }
   else if(t.dataset.tela){ const l = CFG_RASC.exibir.telas[t.dataset.pf] = (CFG_RASC.exibir.telas[t.dataset.pf] || []).filter(x=>x!==t.dataset.tela); if(!t.checked) l.push(t.dataset.tela); }
   else if(t.dataset.hrsab!=null){ const h = CFG_RASC.horarios[+t.dataset.hrsab]; h.sab = t.checked ? {ABE:h.ABE.slice(), INT:h.INT.slice(), FEC:h.FEC.slice()} : null; renderCfg(); }
@@ -2874,6 +2961,8 @@ document.addEventListener('click', async e=>{
   if(b.dataset.hrdel!=null){ CFG_RASC.horarios.splice(+b.dataset.hrdel, 1); renderCfg(); return; }
   if(b.dataset.rgnovo!=null){ CFG_RASC.regimes.push({desde:(S && S.mes ? S.mes : '2026-12') + '-01', regime:'5x2'}); renderCfg(); return; }
   if(b.dataset.rgdel!=null){ CFG_RASC.regimes.splice(+b.dataset.rgdel, 1); renderCfg(); return; }
+  if(b.dataset.frnovo!=null){ CFG_RASC.feriados.push({quando:'', nome:'', onde:''}); renderCfg(); const cp = $('cfgCorpo'), ins = cp.querySelectorAll('[data-fr][data-k="quando"]'); if(ins.length) ins[ins.length-1].focus(); return; }
+  if(b.dataset.frdel!=null){ CFG_RASC.feriados.splice(+b.dataset.frdel, 1); renderCfg(); return; }
   if(b.dataset.fcnovo!=null){ CFG_RASC.fechados.push({dm:'x', nome:''}); renderCfg(); return; }
   if(b.dataset.fcdel!=null){ CFG_RASC.fechados.splice(+b.dataset.fcdel, 1); renderCfg(); return; }
   if(b.dataset.ljdel){ delete CFG_LOJAS[b.dataset.ljdel]; renderCfg(); return; }
@@ -2907,6 +2996,10 @@ async function salvarCfg(){
     }
     if(CFG_RASC.regimes.some(r=>!/^\d{4}-\d{2}-\d{2}$/.test(r.desde))) throw new Error('Tipos de escala: preencha a data de cada troca');
     if(CFG_RASC.fechados.some(f=>!/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f.dm))) throw new Error('Shopping fechado: use o dia no formato DD/MM (ex.: 25/12)');
+    const frRuim = CFG_RASC.feriados.find(f=>!QUANDO_OK(f.quando) || !ONDE_OK(f.onde) || !String(f.nome||'').trim());
+    if(frRuim) throw new Error(`Feriados: confira "${frRuim.nome || 'sem nome'}" (quando: DD/MM ou Páscoa+60; onde: Cidade/UF, Estado SP ou Todo o Brasil; e o nome)`);
+    const cdRuim = Object.entries(CFG_RASC.cidades||{}).find(([l,c])=>!/^[^/]{2,60}\/[A-Z]{2}$/.test(c));
+    if(cdRuim) throw new Error(`Feriados: cidade da loja ${cdRuim[0]} no formato Cidade/UF (ex.: São Paulo/SP)`);
     const mudouLojas = JSON.stringify(CFG_LOJAS) !== JSON.stringify(LOJAS_INFO || {});
     await salvarPainelRemoto(CFG_RASC);
     if(mudouLojas){
@@ -2954,15 +3047,16 @@ function renderVG(){
 const brl = v => (v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 let HE_LOJA = {};
 // reflexo no DSR: (HE do mês ÷ dias úteis) × domingos e feriados do mês
-function diasDSR(y, m){
-  const n = new Date(y,m,0).getDate(), fn = feriadosNacionais(y); let uteis = 0, rep = 0;
+function diasDSR(y, m, loja){
+  const n = new Date(y,m,0).getDate(), fn = loja ? feriadosDaLoja(loja, y) : feriadosNacionais(y); let uteis = 0, rep = 0;
   for(let d=1; d<=n; d++){ const dow = new Date(y,m-1,d).getDay(), k = String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'); if(dow===0 || fn[k] || SHOPPING_FECHADO[k]) rep++; else uteis++; }
   return {uteis, rep};
 }
 function calcHELojas(linhas, y, m){
   HE_LOJA = {};
-  const {uteis, rep} = diasDSR(y, m), pct = (+REGRAS.hePct||0)/100;
+  const pct = (+REGRAS.hePct||0)/100;
   for(const l of linhas){
+    const {uteis, rep} = diasDSR(y, m, l.loja);
     const det = (l.r && l.r.heDet) || [];
     const o = {horas:0, valor:0, dsr:0, total:0, n:det.length, semSal:0, pessoas:[]};
     for(const p of det){
@@ -3058,17 +3152,37 @@ function feriadosNacionais(y){
   f[String(sf.getMonth()+1).padStart(2,'0')+'-'+String(sf.getDate()).padStart(2,'0')] = 'Sexta-feira Santa';
   return f;
 }
+// cidade da loja (engrenagem > Feriados, senão a lista do RH) e os feriados que valem nela no ano
+function cidadeDaLoja(loja){ return (PAINEL.cidades && PAINEL.cidades[loja]) || CIDADE_LOJA_PADRAO[loja] || ''; }
+const ufDaCidade = c => (String(c||'').match(/\/([A-Z]{2})$/) || [])[1] || '';
+function dataRegra(q, y){
+  if(/^\d{2}-\d{2}$/.test(q)) return q;
+  const m = /^P([+-])(\d{1,3})$/.exec(q); if(!m) return null;
+  const d = pascoa(y); d.setDate(d.getDate() + (m[1]==='+' ? 1 : -1) * +m[2]);
+  return String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function feriadosDaLoja(loja, y){
+  const f = Object.assign({}, feriadosNacionais(y)), cid = cidadeDaLoja(loja), uf = ufDaCidade(cid);
+  for(const r of (PAINEL.feriados||[])){
+    const vale = r.onde==='BR' || (uf && r.onde==='UF:'+uf) || (cid && r.onde.toLowerCase()===cid.toLowerCase());
+    if(!vale) continue;
+    const k = dataRegra(r.quando, y); if(k && !f[k]) f[k] = r.nome;
+  }
+  return f;
+}
 // shopping fechado em todos os anos: vira folga automática (conta como a folga da semana)
 const SHOPPING_FECHADO = {'12-25':'Natal', '01-01':'Confraternização Universal'};   // refeito pela engrenagem (Fechamentos)
 function diasDoMes(){
   const [y,m] = S.mes.split('-').map(Number);
-  const n = new Date(y,m,0).getDate(), fn = feriadosNacionais(y), arr = [];
+  const n = new Date(y,m,0).getDate(), fn = feriadosDaLoja(S.loja, y), arr = [];
   for(let d=1; d<=n; d++){
     const dow = new Date(y,m-1,d).getDay();
     const k = String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
     const iso = y+'-'+k;
     const fechado = SHOPPING_FECHADO[k] || null;
-    arr.push({d, dow, iso, reg: regDoDia(iso), fechado, fer: fechado ? fechado+' · shopping fechado' : (fn[k] || (S.feriadosLocais.includes(d) ? 'Feriado local' : null))});
+    // feriado com o shopping aberto: dia "de domingo" (turno DOM, horário e mínimo do domingo)
+    const feriado = fechado ? null : (fn[k] || (S.feriadosLocais.includes(d) ? 'Feriado local' : null));
+    arr.push({d, dow, iso, reg: regDoDia(iso), fechado, feriado, dom: dow===0 || !!feriado, fer: fechado ? fechado+' · shopping fechado' : feriado});
   }
   return arr;
 }
@@ -3083,7 +3197,7 @@ const fmtHM = min => String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%6
 function janela(code, x){
   if(isHE(code)) code = TURNO_DE[code];
   if(TURNOS[code]){ const t = faixaTurno(padraoDe(x), code, x); return [hm(t[0]), hm(t[1])]; }
-  if(code==='DOM' && x.dow===0){ const t = padraoDe(x).DOM; return [hm(t[0]), hm(t[1])]; }
+  if(code==='DOM' && x.dom){ const t = padraoDe(x).DOM; return [hm(t[0]), hm(t[1])]; }
   return null;
 }
 function horario(code, x){ const j = janela(code,x); if(j) return fmtHM(j[0])+'–'+fmtHM(j[1]); return ''; }
@@ -3112,7 +3226,7 @@ function horarioNoMes(code){
   if(!S || !S.mes) return '';
   const dias = diasDoMes(), out = []; let ult = '';
   for(const x of dias){
-    if(code==='DOM' ? x.dow!==0 : x.dow===0) continue;
+    if(code==='DOM' ? !x.dom : x.dom) continue;
     const t = code==='DOM' ? padraoDe(x).DOM : faixaTurno(padraoDe(x), code, x), txt = t.join('–') + (x.dow===6 && code!=='DOM' && padraoDe(x).sab ? ' (sáb)' : '');
     if(txt!==ult){ out.push((out.length ? 'a partir de ' + x.d + '/' + S.mes.slice(5) + ': ' : '') + txt); ult = txt; }
   }
@@ -3203,7 +3317,7 @@ function renderPedidos(){
     lista.map(pd=>{ const p = S.equipe.find(x=>x.id===pd.pid); return `<tr><td>${esc(p.nome)}</td><td>${esc(PEDIDOS[pd.tipo])}</td><td>${esc(fmtDias(pd.dias))}</td><td style="color:var(--gx-muted)">${esc(pd.obs||'')}</td><td><button class="btn fant peq" data-delped="${pd.id}" aria-label="Remover pedido">✕</button></td></tr>`; }).join('')
   }</tbody></table>` : '<div class="vazio" style="margin-top:12px">Nenhum pedido. Ex.: "Maria Clara folga dia 3", "João abertura 5 a 9", "Ana dayoff 18", "Pedro hora extra fechamento dia 12".</div>';
 }
-function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDoMes()[d-1]; return x && x.dow===0 ? 'HED' : tipo; }
+function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDoMes()[d-1]; return x && x.dom ? 'HED' : tipo; }
 function addPedido(pid, tipo, dias, obs){
   origem('Pedido');
   if(travada()) return;
@@ -3593,7 +3707,9 @@ function validar(){
       else dSeq = [];
       if(c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
     }
-    for(const x of dias){ const c=g(p.id,x.d); if(c==='DOM' && x.dow!==0) prob.push(`dia ${x.d}: DOM só vale aos domingos`); }
+    for(const x of dias){ const c=g(p.id,x.d);
+      if(c==='DOM' && !x.dom) prob.push(`dia ${x.d}: DOM só vale aos domingos e feriados`);
+      if(x.dom && x.dow!==0 && c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar DOM ou FO`); }
     // total de folgas do mês
     const temNeutro = dias.some(x=>isNeutro(g(p.id,x.d)));
     const req = folgasMes(diasP);
@@ -3639,12 +3755,12 @@ function validar(){
       if(trab.length) alertas.push({tipo:'er', txt:`${lbl} · ${esc(x.fechado)}: shopping fechado, ninguém trabalha (${trab.map(p=>esc(p.nome)).join(', ')})`});
       continue;
     }
-    if(x.dow===0){
+    if(x.dom){
       c.domMin = Math.ceil(c.disp * P.domPct/100);
       if(cheio){
         const pct = c.disp ? Math.round(c.tot/c.disp*100) : 0; an.domPcts.push(pct);
         if(c.tot < c.domMin){ an.domBaixo++; alertas.push({tipo:'er', txt:`${lbl} · ${c.tot} de ${c.disp} trabalhando (${pct}%), mínimo ${P.domPct}%`}); } else an.domOk++;
-        if(!c.lidDOM){ an.lidFalta++; alertas.push({tipo:'er', txt:`${lbl} · nenhum responsável pela abertura e fechamento escalado no domingo`}); } else an.lidOk++;
+        if(!c.lidDOM){ an.lidFalta++; alertas.push({tipo:'er', txt:`${lbl} · nenhum responsável pela abertura e fechamento escalado no ${x.dow===0 ? 'domingo' : 'feriado ('+esc(x.feriado)+')'}`}); } else an.lidOk++;
       }
     } else if(cheio){
       an.diasUteis++;
@@ -3671,11 +3787,11 @@ function validar(){
         if(A.minAlm < P.almMin){ an.almBaixo++; alertas.push({tipo:'av', txt:`${lbl} · durante os almoços a loja fica com ${A.minAlm} pessoa(s), mínimo ${P.almMin}`}); }
       }
     }
-    if(x.dow!==0 && !x.fechado && cheio && deFolga('Gerente', x)){ const tr = S.equipe.filter(p=>p.cargo==='Trainee' && naLoja(g(p.id,x.d))); if(tr.length && !tr.some(p=>TURNO_DE[g(p.id,x.d)]==='FEC')) alertas.push({tipo:'av', txt:`${lbl} · gerente de folga: o trainee fica na tarde e faz o fechamento (${tr.map(p=>esc(p.nome)).join(', ')})`}); }
+    if(!x.dom && !x.fechado && cheio && deFolga('Gerente', x)){ const tr = S.equipe.filter(p=>p.cargo==='Trainee' && naLoja(g(p.id,x.d))); if(tr.length && !tr.some(p=>TURNO_DE[g(p.id,x.d)]==='FEC')) alertas.push({tipo:'av', txt:`${lbl} · gerente de folga: o trainee fica na tarde e faz o fechamento (${tr.map(p=>esc(p.nome)).join(', ')})`}); }
     if((x.dow===1 || x.dow===5) && !x.fechado){ const gf = S.equipe.filter(p=>p.cargo==='Gerente' && isFolga(g(p.id,x.d))); if(gf.length) alertas.push({tipo:'er', txt:`${lbl} · gerente de folga numa ${x.dow===1?'segunda':'sexta'}-feira: o gerente não folga de segunda nem de sexta`}); }
-    if(x.dow===1){ const gs = S.equipe.filter(p=>p.cargo==='Gerente' && naLoja(g(p.id,x.d)) && TURNO_DE[g(p.id,x.d)]!=='ABE'); if(gs.length) alertas.push({tipo:'av', txt:`${lbl} · segunda-feira o gerente fica no turno da manhã (abertura): ${gs.map(p=>esc(p.nome)).join(', ')}`}); }
+    if(x.dow===1 && !x.dom){ const gs = S.equipe.filter(p=>p.cargo==='Gerente' && naLoja(g(p.id,x.d)) && TURNO_DE[g(p.id,x.d)]!=='ABE'); if(gs.length) alertas.push({tipo:'av', txt:`${lbl} · segunda-feira o gerente fica no turno da manhã (abertura): ${gs.map(p=>esc(p.nome)).join(', ')}`}); }
     if(x.dow===6){ const fs = S.equipe.filter(p=>['FO','CO','DAY'].includes(g(p.id,x.d))); if(fs.length) alertas.push({tipo:'av', txt:`${lbl} · sábado ninguém folga: ${fs.map(p=>esc(p.nome)+' ('+COD[g(p.id,x.d)].rot+')').join(', ')}`}); }
-    if(x.dow!==0 && !x.fechado){ const gf = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))); if(gf.length>1) alertas.push({tipo:'er', txt:`${lbl} · ${gf.map(p=>esc(p.nome)+' ('+esc(p.cargo).toLowerCase()+')').join(' e ')} de folga no mesmo dia: a gestão não folga junto`}); }
+    if(!x.dom && !x.fechado){ const gf = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))); if(gf.length>1) alertas.push({tipo:'er', txt:`${lbl} · ${gf.map(p=>esc(p.nome)+' ('+esc(p.cargo).toLowerCase()+')').join(' e ')} de folga no mesmo dia: a gestão não folga junto`}); }
     if(x.dow===0 && !x.fechado){ const trT = S.equipe.filter(p=>p.cargo==='Trainee' && naLoja(g(p.id,x.d))), asT = S.equipe.filter(p=>p.cargo==='Assistente'); if(trT.length && asT.length && !asT.some(p=>naLoja(g(p.id,x.d)))) alertas.push({tipo:'er', txt:`${lbl} · o trainee trabalha no domingo e nenhum assistente trabalha junto`}); }
     cob[x.d] = c;
   }
@@ -3715,7 +3831,8 @@ function isoMais(iso, n){ const [y,m,d] = iso.split('-').map(Number); const dt =
 function infoDia(iso){
   const [y,m,d] = iso.split('-').map(Number);
   const k = String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-  return {d, dow:new Date(y,m-1,d).getDay(), iso, reg: regDoDia(iso), fechado: SHOPPING_FECHADO[k]||null};
+  const dow = new Date(y,m-1,d).getDay(), fechado = SHOPPING_FECHADO[k]||null, feriado = fechado ? null : (feriadosDaLoja(S && S.loja, y)[k] || null);
+  return {d, dow, iso, reg: regDoDia(iso), fechado, feriado, dom: dow===0 || !!feriado};
 }
 const dm = x => { const [,m,d] = x.iso.split('-'); return +d+'/'+m; };
 function idNoVizinho(est, p){ if(!est || !est.equipe) return null; const q = est.equipe.find(q=>q.id===p.id) || est.equipe.find(q=>mesmaPessoa(q.nome, p.nome)); return q ? q.id : null; }
@@ -3749,7 +3866,8 @@ function jornadaPessoa(p, dias){
     w.he = its.filter(it=>isHE(it.c));
     w.desc = its.filter(it=>isDescanso(it.c)).length;
     w.ff = its.filter(it=>it.c==='FF').length; w.co = its.filter(it=>it.c==='CO').length; w.day = its.filter(it=>it.c==='DAY').length;
-    w.abono = its.some(it=>['FF','DAY','CO'].includes(it.c) || it.x.fechado || false) || w.fo > Math.round(its.reduce((a,it)=>a+REG[it.x.reg].fator,0)/7);   // folga extra do arredondamento do mês
+    // semana com shopping fechado ou feriado (jornada reduzida pelo feriado) não cobra horas a menos
+    w.abono = its.some(it=>['FF','DAY','CO'].includes(it.c) || it.x.fechado || it.x.feriado || false) || w.fo > Math.round(its.reduce((a,it)=>a+REG[it.x.reg].fator,0)/7);   // folga extra do arredondamento do mês
     w.neutro = its.some(it=>isNeutro(it.c));
     w.reg6 = its.some(it=>it.x.reg==='6x1');
     w.limite = Math.round(its.reduce((a,it)=>a+REG[it.x.reg].semanal/7,0)*10)/10;   // proporcional quando mistura 6x1 e 5x2
@@ -3817,7 +3935,7 @@ function seqOkMes(p){ let run = 0; for(const x of diasDoMes()){ const c = g(p.id
 function travadoPedido(p, d){ return (S.pedidos||[]).some(pd=>pd.pid===p.id && pd.dias.includes(d)); }
 function minimosOk(x, c){
   const P = S.p;
-  if(x.dow===0) return true;
+  if(x.dom) return true;
   return c.ABE.length>=P.abeMin && c.FEC.length>=P.fecMin && c.INT.length>=P.intMin && (!S.equipe.some(ehLider) || (c.lid.ABE.length && c.lid.FEC.length));
 }
 // testa uma mudança e desfaz
@@ -3861,7 +3979,7 @@ function alternativas(x, falta, soAuto){
     if(travadoPedido(p, x.d) || !ehAuto(p,x.d)) continue;
     if(p.turno && p.turno!=='ROT' && p.turno!==turno) continue;
     for(const y of w.dias){
-      if(y.d===x.d || y.dow===0 || y.dow===6 || y.fechado || travadoPedido(p, y.d) || !ehAuto(p,y.d)) continue;
+      if(y.d===x.d || y.dom || y.dow===6 || y.fechado || travadoPedido(p, y.d) || !ehAuto(p,y.d)) continue;
       if(p.cargo==='Gerente' && (y.dow===1 || y.dow===5)) continue;
       if(CHAVE.includes(p.cargo) && S.equipe.some(q=>q!==p && CHAVE.includes(q.cargo) && isFora(g(q.id,y.d)))) continue;
       const cy = g(p.id,y.d); if(!isTrab(cy)) continue;
@@ -3875,7 +3993,7 @@ function alternativas(x, falta, soAuto){
 function pontuacaoCobertura(){
   const P = S.p, temLid = S.equipe.some(ehLider); let s = 0;
   for(const x of diasDoMes()){
-    if(x.dow===0 || x.fechado) continue;
+    if(x.dom || x.fechado) continue;
     const c = contaDia(x);
     if(temLid){ if(!c.lid.ABE.length) s += 1000; if(!c.lid.FEC.length) s += 1000; }
     s += Math.max(0, S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))).length - 1) * 1500;
@@ -3889,7 +4007,7 @@ function melhorarCobertura(){
   for(let it=0; it<120; it++){
     const base = pontuacaoCobertura(); let feito = false;
     for(const x of diasDoMes()){
-      if(x.dow===0 || x.fechado) continue;
+      if(x.dom || x.fechado) continue;
       const c = contaDia(x), faltas = [];
       if(temLid){ if(!c.lid.ABE.length) faltas.push('lidABE'); if(!c.lid.FEC.length) faltas.push('lidFEC'); }
       if(c.ABE.length < S.p.abeMin) faltas.push('ABE'); if(c.FEC.length < S.p.fecMin) faltas.push('FEC');
@@ -3913,8 +4031,8 @@ function diagnostico(V){
     const c = contaDia(x), trab = c.ABE.length + c.INT.length + c.FEC.length, lbl = `Dia ${x.d} (${DIAS_SEM[x.dow]})`;
     const folgaNomes = c.off.map(p=>esc(p.nome)).join(', ') || 'ninguém';
     const add = (pr, txt, motivo, falta) => { const alt = falta ? alternativas(x, falta) : []; itens[pr].push({txt:`<b>${lbl}</b> · ${txt}`, motivo, alt}); };
-    if(x.dow===0){
-      if(cb.tot < cb.domMin) itens[5].push({txt:`<b>${lbl}</b> · ${cb.tot} de ${cb.disp} trabalhando, mínimo ${P.domPct}%`, motivo:`Folgas obrigatórias de domingo (rodízio por sexo) deixaram ${cb.disp-cb.tot} pessoa(s) de folga.`, alt:[]});
+    if(x.dom){
+      if(cb.tot < cb.domMin) itens[5].push({txt:`<b>${lbl}</b> · ${cb.tot} de ${cb.disp} trabalhando, mínimo ${P.domPct}%`, motivo: x.dow===0 ? `Folgas obrigatórias de domingo (rodízio por sexo) deixaram ${cb.disp-cb.tot} pessoa(s) de folga.` : `Feriado (${esc(x.feriado)}): ${cb.disp-cb.tot} pessoa(s) de folga; o mínimo é o mesmo do domingo.`, alt:[]});
       continue;
     }
     const lAtivos = lideres.filter(p=>!isFora(g(p.id,x.d)));
@@ -3966,7 +4084,7 @@ function infoFluxo(){
 // sinais: no pico projetado de cada semana, quem mais vende nesse dia e horário está de folga ou fora do turno do pico
 function sinaisVendas(V){
   if(!temVendas()) return [];
-  const out = [], dias = V.dias.filter(x=>x.dow!==0 && !x.fechado && V.cob[x.d] && V.cob[x.d].cheio);
+  const out = [], dias = V.dias.filter(x=>!x.dom && !x.fechado && V.cob[x.d] && V.cob[x.d].cheio);
   if(!dias.length) return out;
   const media = dias.reduce((a,x)=>a+fluxoDiaX(x),0)/dias.length;
   const ok = new Set(dias.map(x=>x.d));
@@ -3985,7 +4103,7 @@ function sinaisVendas(V){
     const quem = `<b>${esc(top.p.nome)}</b> (índice ${fmtIdx(top.i)}), quem mais vende nesse dia e horário`;
     if(c==='FO' && !travadoPedido(top.p, x.d)){
       const alt = [];
-      const ys = w.dias.filter(y=>y.d!==x.d && y.dow!==0 && y.dow!==6 && !y.fechado && isTrab(g(top.p.id,y.d)) && !travadoPedido(top.p,y.d) && !(top.p.cargo==='Gerente' && y.dow===1)).sort((a,b)=>fluxoDiaX(a)-fluxoDiaX(b));
+      const ys = w.dias.filter(y=>y.d!==x.d && !y.dom && y.dow!==6 && !y.fechado && isTrab(g(top.p.id,y.d)) && !travadoPedido(top.p,y.d) && !(top.p.cargo==='Gerente' && y.dow===1)).sort((a,b)=>fluxoDiaX(a)-fluxoDiaX(b));
       for(const y of ys){
         const mud = [[top.p.id,x.d,turnoPico],[top.p.id,y.d,'FO']];
         if(testar(mud, ()=>minimosOk(y, contaDia(y)) && minimosOk(x, contaDia(x)) && seqOkMes(top.p))){ alt.push({txt:`Trocar a folga de <b>${esc(top.p.nome)}</b> do dia ${x.d} para o dia ${y.d} (${DIAS_SEM[y.dow]}${alt.length ? '' : ', o dia mais vazio da semana em que dá para trocar'}) e escalar ${TURNOS[turnoPico].nome.toLowerCase()} no dia ${x.d}`, mud, custo:1}); if(alt.length>=2) break; }
@@ -4118,7 +4236,7 @@ function gerar(){
   const dias = diasDoMes(), ws = semanas(dias), doms = dias.filter(x=>x.dow===0).map(x=>x.d), P = S.p;
   const offCount = {}, liderOff = {}, chaveOff = {}, gFolga = {};
   // fluxo relativo de cada dia (0 = dia mais vazio, 1 = mais cheio), já com as datas fortes
-  const flDia = {}; if(fluxoLoja()){ const uteis = dias.filter(x=>x.dow!==0 && !x.fechado); const vs = uteis.map(fluxoDiaX), mn = Math.min(...vs), mx = Math.max(...vs); uteis.forEach((x,i)=>flDia[x.d] = mx>0 ? vs[i]/mx : 0); }
+  const flDia = {}; if(fluxoLoja()){ const uteis = dias.filter(x=>!x.dom && !x.fechado); const vs = uteis.map(fluxoDiaX), mn = Math.min(...vs), mx = Math.max(...vs); uteis.forEach((x,i)=>flDia[x.d] = mx>0 ? vs[i]/mx : 0); }
   dias.forEach(x=>{ offCount[x.d]=0; liderOff[x.d]=0; chaveOff[x.d]=0; });
   S.equipe.forEach(p=>dias.forEach(x=>{ if(isFora(g(p.id,x.d))){ offCount[x.d]++; if(ehLider(p)) liderOff[x.d]++; if(CHAVE.includes(p.cargo)) chaveOff[x.d]++; } }));
   const ordem = [...S.equipe].sort((a,b)=> (ehLider(b)-ehLider(a)));
@@ -4135,7 +4253,8 @@ function gerar(){
   // contadores separados por sexo para alternar os domingos de forma equilibrada
   let iF = 0, iM = 0, iL = 0;
   const nLider = S.equipe.filter(ehLider).length;
-  const maxOffDom = {}; doms.forEach(d=>{ const disp = S.equipe.filter(p=>!isNeutro(g(p.id,d))).length; maxOffDom[d] = disp - Math.ceil(disp*P.domPct/100); });
+  // domingos e feriados abertos: no máximo (100 − mínimo do domingo)% de folga no dia
+  const maxOffDom = {}; dias.filter(x=>x.dom).forEach(x=>{ const d = x.d, disp = S.equipe.filter(p=>!isNeutro(g(p.id,d))).length; maxOffDom[d] = disp - Math.ceil(disp*P.domPct/100); });
   const domCheio = d => maxOffDom[d]!=null && offCount[d] >= maxOffDom[d];
 
   // folgas por semana: 2 nas semanas cheias; o restante da meta mensal vai para as semanas parciais
@@ -4185,7 +4304,11 @@ function gerar(){
   // sábado ninguém folga: a sugestão nunca coloca folga no sábado
   const dowDia = {}; dias.forEach(x=>{ dowDia[x.d] = x.dow; });
   const gerSegSex = (p,d) => p.cargo==='Gerente' && (dowDia[d]===1 || dowDia[d]===5);   // gerente não folga segunda nem sexta
-  const livre = (p,d) => !g(p.id,d) && !travado(p,d) && !(trabDom[p.id] && trabDom[p.id][d]) && !sabado(d) && !gerSegSex(p,d);
+  // feriado aberto (não domingo): folga só até o limite do domingo e sempre com pelo menos um responsável trabalhando
+  const feriadoAberto = d => { const x = dias[d-1]; return !!(x && x.dom && x.dow!==0); };
+  const lidLivresDia = d => S.equipe.filter(q=>ehLider(q) && !isNeutro(g(q.id,d))).length - liderOff[d];
+  const capFeriado = (p,d) => feriadoAberto(d) && (domCheio(d) || (ehLider(p) && lidLivresDia(d) <= 1));
+  const livre = (p,d) => !g(p.id,d) && !travado(p,d) && !(trabDom[p.id] && trabDom[p.id][d]) && !sabado(d) && !gerSegSex(p,d) && !capFeriado(p,d);
 
   // 2) folgas da semana nos demais dias
   for(const p of ordem){
@@ -4213,10 +4336,10 @@ function gerar(){
           // folga cai nos dias mais vazios (com o fator das datas fortes). Responsáveis ficam fora: as folgas deles seguem a cobertura (prioridade 2).
           if(fluxoLoja() && !ehLider(p)) s += 15 * (flDia[x.d]||0);
           if(fluxoLoja() && temVendas() && !ehLider(p)){ const iv = idxVend(p, x); if(iv!=null) s += 12 * Math.max(0, iv-1) * (flDia[x.d]||0); }   // prioridade 8: quem mais vende não folga no pico
-          if(ehLider(p) && x.dow!==0 && nLider - liderOff[x.d] <= 2) s += 400;
+          if(ehLider(p) && !x.dom && nLider - liderOff[x.d] <= 2) s += 400;
           if(p.cargo==='Gerente' && x.dow===1) s += 500;   // gerente trabalha na segunda (turno da manhã)   // preserva 2 líderes (abertura e fechamento)
           if(CHAVE.includes(p.cargo) && chaveOff[x.d]>0) s += 60;
-          if(ehLider(p) && x.dow!==0 && gFolga[x.d]>0) s += 2000;   // gestão nunca folga no mesmo dia da semana
+          if(ehLider(p) && !x.dom && gFolga[x.d]>0) s += 2000;   // gestão nunca folga no mesmo dia da semana
           if(x.d - ultimaFolga(p,x.d) > REG[XP(p,x).reg].maxSeq+1) s += 1000;   // evita passar do máximo de dias seguidos
           if(g(p.id,x.d-1)==='FO' || g(p.id,x.d+1)==='FO') s += 3;
           s += ((x.d + idx*3) % 7) * 0.1;
@@ -4237,7 +4360,7 @@ function gerar(){
       if(run.length > REG[XP(p,x).reg].maxSeq){
         const cand = run.filter(y=>livre(p,y.d));
         if(!cand.length) continue;
-        const custo = y => (y.dow===0?(domCheio(y.d)?2000:40):0) + offCount[y.d]*10 + (ehLider(p) && nLider - liderOff[y.d] <= 2 ? 400 : 0) + (ehLider(p) && y.dow!==0 && gFolga[y.d]>0 ? 1500 : 0);
+        const custo = y => (y.dom?(domCheio(y.d)?2000:40):0) + offCount[y.d]*10 + (ehLider(p) && nLider - liderOff[y.d] <= 2 ? 400 : 0) + (ehLider(p) && !y.dom && gFolga[y.d]>0 ? 1500 : 0);
         cand.sort((a,b)=> custo(a) - custo(b) || b.d-a.d);
         const y = cand[0];
         // se a semana já tem as folgas dela, antecipa uma folga posterior da mesma semana em vez de criar outra
@@ -4264,14 +4387,14 @@ function gerar(){
   const lidTrab = d => S.equipe.filter(q=>ehLider(q) && !isFora(g(q.id,d)) && !isHE(g(q.id,d))).length;
   const seqOk = p => { let run = 0; for(const x of dias){ const c = g(p.id,x.d); if(descGer(c)){ run = 0; continue; } run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } return true; };
   if(nLider >= 2) for(const x of dias){
-    if(x.dow===0 || fechadoDia(x.d)) continue;
+    if(x.dom || fechadoDia(x.d)) continue;
     let guarda = 0;
     while(lidTrab(x.d) < 2 && guarda++ < 5){
       const w = ws.find(w=>w.dias.includes(x));
       const lideresFolga = ordem.filter(p=>ehLider(p) && S.auto && S.auto[p.id] && S.auto[p.id][x.d]==='FO');
       let trocou = false;
       for(const p of lideresFolga){
-        const alvos = w.dias.filter(y=>y.d!==x.d && y.dow>=1 && y.dow<=5 && !fechadoDia(y.d) && !g(p.id,y.d) && !travado(p,y.d) && gFolga[y.d]===0 && lidTrab(y.d) >= 3 && !(p.cargo==='Gerente' && (y.dow===1 || y.dow===5)));
+        const alvos = w.dias.filter(y=>y.d!==x.d && y.dow>=1 && y.dow<=5 && !y.dom && !fechadoDia(y.d) && !g(p.id,y.d) && !travado(p,y.d) && gFolga[y.d]===0 && lidTrab(y.d) >= 3 && !(p.cargo==='Gerente' && (y.dow===1 || y.dow===5)));
         alvos.sort((a,b)=>offCount[a.d]-offCount[b.d]);
         for(const y of alvos){
           setG(p.id,x.d,''); setAuto(p.id,y.d,'FO');
@@ -4287,7 +4410,7 @@ function gerar(){
   // turnos
   for(const x of dias){
     const vazias = ordem.filter(p=>!g(p.id,x.d));
-    if(x.dow===0){ vazias.forEach(p=>setAuto(p.id,x.d,'DOM')); continue; }
+    if(x.dom){ vazias.forEach(p=>setAuto(p.id,x.d,'DOM')); continue; }
     const cnt = {ABE:0,INT:0,FEC:0}, lid = {ABE:0,FEC:0};
     S.equipe.forEach(p=>{ const c=TURNO_DE[g(p.id,x.d)]; if(c && cnt[c]!=null) cnt[c]++; if(ehLider(p) && c && lid[c]!=null) lid[c]++; });
     const put = (p,t) => { setAuto(p.id,x.d,t); cnt[t]++; if(ehLider(p) && lid[t]!=null) lid[t]++; };
@@ -4354,7 +4477,7 @@ function distribuirVendedores(){
   if(!fluxoLoja() || !temVendas()) return 0;
   let trocas = 0;
   for(const x of diasDoMes()){
-    if(x.dow===0 || x.fechado) continue;
+    if(x.dom || x.fechado) continue;
     const W = pesoTurnoFluxo(x);
     const mov = S.equipe.filter(p=>!ehLider(p) && (!p.turno || p.turno==='ROT') && S.auto && S.auto[p.id] && S.auto[p.id][x.d] && ['ABE','INT','FEC'].includes(g(p.id,x.d)) && !travadoPedido(p, x.d) && vendedorDe(p));
     for(let it=0; it<20; it++){
@@ -4449,7 +4572,7 @@ function simularCom(st){
     S = st; gerar(); const V = validar();
     const AF = fluxoLoja() ? analisarFluxo(V) : null;
     const pes = Object.values(V.porPessoa);
-    const diasFalha = V.dias.filter(x=>{ const c = V.cob[x.d]; return c && c.cheio && !c.fechado && (x.dow===0 ? (c.tot < c.domMin || !c.lidDOM) : (c.ABE < S.p.abeMin || c.FEC < S.p.fecMin || !c.lidABE || !c.lidFEC)); }).map(x=>x.d);
+    const diasFalha = V.dias.filter(x=>{ const c = V.cob[x.d]; return c && c.cheio && !c.fechado && (x.dom ? (c.tot < c.domMin || !c.lidDOM) : (c.ABE < S.p.abeMin || c.FEC < S.p.fecMin || !c.lidABE || !c.lidFEC)); }).map(x=>x.d);
     return {lid:V.an.lidFalta, abe:V.an.abeBaixo, fec:V.an.fecBaixo, dom:V.an.domBaixo, alm:V.an.almBaixo, abeIdeal:V.an.abeIdeal, aj:pes.filter(r=>r.status==='AJUSTAR').length, pressao: AF && !AF.semEscala ? AF.pressao : null, n:ativosDoMes(S).length, diasFalha};
   } finally { S = salvo; REGRA_TURNO = rt; }
 }
@@ -4569,7 +4692,10 @@ function renderRegrasDinamicas(){
   const d = $('regraDomingo'), f = $('regraFechados'); if(!d || !f) return;
   const p = padraoDe(infoDia((S && S.mes ? S.mes : '2026-12') + '-01')), int = +p.intervalo||0;
   const tInt = int >= 60 && int % 60 === 0 ? (int/60) + 'h' : int + ' min';
-  d.innerHTML = (HORARIO_NA_GRADE ? `Domingo das ${esc(p.DOM[0])} às ${esc(p.DOM[1])}. ` : '') + `Todos os turnos têm ${tInt} de intervalo, que não entra nas horas.`;
+  // feriados com o shopping aberto no mês da loja: funcionam como domingo
+  let fm = []; try{ if(S && S.mes && S.loja) fm = diasDoMes().filter(x=>x.feriado && x.dow!==0).map(x=>String(x.d).padStart(2,'0') + '/' + S.mes.slice(5) + ' ' + x.feriado); }catch(e){}
+  d.innerHTML = (HORARIO_NA_GRADE ? `Domingo das ${esc(p.DOM[0])} às ${esc(p.DOM[1])}. ` : '') + `Todos os turnos têm ${tInt} de intervalo, que não entra nas horas. `
+    + `Feriado com o shopping aberto funciona como domingo: quem trabalha faz DOM${fm.length ? ` (neste mês: <b>${esc(fm.join(', '))}</b>)` : ''}.`;
   const ds = PAINEL.fechados.map(x=>x.dm.slice(3) + '/' + x.dm.slice(0,2));
   f.style.display = ds.length ? '' : 'none';
   f.innerHTML = `<b>${esc(ds.length > 1 ? ds.slice(0,-1).join(', ') + ' e ' + ds[ds.length-1] : ds[0] || '')}</b>: shopping fechado em todos os anos. Todo mundo fica de folga, e essa folga conta como a folga da semana.`;
@@ -4627,7 +4753,7 @@ function renderDia(V){
   const hs = []; for(let hh=10; hh<=22; hh++) hs.push(hh);
   const grade = hs.map(hh=>`<i class="gl" style="left:${pct(hh*60)}"></i>`).join('');
   let h = '';
-  if(x.dow===0){ const c = V.cob[x.d]; h += `<p style="margin:0 0 12px">Domingo: <b>${c.tot}</b> de ${c.disp} disponíveis trabalhando (mínimo ${S.p.domPct}% = ${c.domMin}).</p>`; }
+  if(x.dom){ const c = V.cob[x.d]; h += `<p style="margin:0 0 12px">${x.dow===0 ? 'Domingo' : 'Feriado (' + esc(x.feriado) + ', horário de domingo)'}: <b>${c.tot}</b> de ${c.disp} disponíveis trabalhando (mínimo ${S.p.domPct}% = ${c.domMin}).</p>`; }
   h += `<div class="dd-box"><div class="dd-g dd-esc"><span>Colaborador</span><div class="horas">${hs.map(hh=>`<span style="left:${pct(hh*60)}">${hh}h</span>`).join('')}</div><span style="text-align:right">Almoço</span></div>`;
   const ordemT = {ABE:0,INT:1,FEC:2,DOM:1};
   A.lista.sort((a,b)=>ordemT[TURNO_DE[a.c]]-ordemT[TURNO_DE[b.c]] || a.alm[0]-b.alm[0]);
@@ -4670,7 +4796,7 @@ function renderDia(V){
 let REGRA_TURNO = new Set();
 const deFolga = (cargo, x) => { const ps = S.equipe.filter(p=>p.cargo===cargo && !isNeutro(g(p.id,x.d))); return ps.length>0 && ps.every(p=>isFora(g(p.id,x.d))); };
 function regraFolgaTurnos(x){
-  const out = []; if(x.dow===0 || x.fechado) return out;
+  const out = []; if(x.dom || x.fechado) return out;
   const livre = p => !g(p.id,x.d) && (!p.turno || p.turno==='ROT');
   if(deFolga('Gerente', x) && !S.equipe.some(p=>p.cargo==='Trainee' && TURNO_DE[g(p.id,x.d)]==='FEC')){
     const trs = S.equipe.filter(p=>p.cargo==='Trainee' && livre(p));
@@ -4757,7 +4883,7 @@ function renderCorpo(semCarimbo){
     h += `<tr><td class="fixo nome-cel" title="${esc(p.nome)}${confianca(p)?' · '+esc(OBS_CONF):''}">${esc(p.nome||'Sem nome')}<span class="cg">${confianca(p) ? '<span class="selo-conf">Cargo de confiança</span>' : esc(sub)}</span></td><td class="fixo2">${esc(p.cargo)}</td>`;
     for(const x of dias){
       const c = g(p.id,x.d), k = COD[c], hr = confianca(p) ? '' : horarioGrade(c,x), pdx = pedDia[p.id] && pedDia[p.id][x.d];
-      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dow===0?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''}" data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
+      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''}" data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
     }
     const st = r.status==='OK'?'ok':(r.status==='AJUSTAR'?'er':'inc');
     const foT = r.cont.FO;
@@ -4771,7 +4897,7 @@ function renderCorpo(semCarimbo){
     for(const x of dias){
       const c = cob[x.d]; let v = '', cls = '';
       if(c.fechado){ h += `<td class="${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''}" title="Shopping fechado" style="color:var(--gx-muted)">${k==='tot'?'fechado':'—'}</td>`; continue; }
-      if(x.dow===0){
+      if(x.dom){
         if(k==='tot'){ v = c.tot; if(c.cheio && c.tot<c.domMin) cls='baixo'; }
         if(k==='lid'){ v = c.lidDOM ? '✓' : (c.cheio?'✕':''); if(c.cheio && !c.lidDOM) cls='baixo'; }
         if(k==='alm'){ v = c.alm && c.alm.minAlm!=null ? c.alm.minAlm : ''; if(c.cheio && v!=='' && v<P.almMin) cls='tol'; }
@@ -5314,7 +5440,7 @@ function pintar(td){
   if(travada()){ pintando = false; return; }
   const id = td.dataset.id, d = +td.dataset.d;
   let cod = pincel;
-  if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : 'HE'+turnoHE; }
+  if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dom ? 'HED' : 'HE'+turnoHE; }
   if(g(id,d)===cod) return;
   origem('Edição na grade'); setG(id,d,cod); agendarRender();
 }
@@ -5641,7 +5767,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, feriadosDaLoja, cidadeDaLoja, dataRegra, get PAINEL(){ return PAINEL; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
