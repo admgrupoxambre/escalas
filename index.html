@@ -1571,7 +1571,7 @@ const CODIGOS = [
   {c:'ABE', cls:'c-ABE', rot:'ABE', desc:'Abertura', tipo:'trab'},
   {c:'INT', cls:'c-INT', rot:'INT', desc:'Intermediário', tipo:'trab'},
   {c:'FEC', cls:'c-FEC', rot:'FEC', desc:'Fechamento', tipo:'trab'},
-  {c:'DOM', cls:'c-DOM', rot:'DOM', desc:'Domingo e feriado', tipo:'trab'},
+  {c:'DOM', cls:'c-DOM', rot:'DOM', desc:'Domingo', tipo:'trab'},
   {c:'FO',  cls:'c-FO',  rot:'FO',  desc:'Folga', tipo:'folga'},
   {c:'FF',  cls:'c-FF',  rot:'FF',  desc:'Folga feriado', tipo:'folga'},
   {c:'DAY', cls:'c-DAY', rot:'🎉',  desc:'Folga aniversário (Dayoff)', tipo:'folga'},
@@ -1620,7 +1620,7 @@ function hcLoja(loja, mes){ const h = hcDoMes(mes); return h && h.lojas[loja] ? 
 const NOME_MES = k => { const [y,m] = k.split('-').map(Number); return MESES[m-1]+' '+y; };
 function obsQuadro(q){
   const o = [];
-  if(q.origem) o.push('transferido da '+q.origem);
+  if(q.origem) o.push('transferido da '+q.origem+(q.transfEm ? ' em '+q.transfEm.slice(8,10)+'/'+q.transfEm.slice(5,7) : ''));
   if(q.admissao) o.push('admissão '+q.admissao.slice(8,10)+'/'+q.admissao.slice(5,7));
   else if(q.aviso) o.push('aviso prévio até '+q.aviso.slice(8,10)+'/'+q.aviso.slice(5,7));
   else if(q.obs && q.obs.replace('***','').trim()) o.push('quadro: '+q.obs.replace('***','').trim());
@@ -1657,11 +1657,14 @@ function preencherPeloQuadro(st, hc){
   const [y,m] = st.mes.split('-').map(Number); const n = new Date(y,m,0).getDate();
   const iso = d => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
   const put = (id,d,c) => { if(!st.grade[id]) st.grade[id]={}; if(!st.grade[id][d]) st.grade[id][d]=c; };
+  // antes da admissão/transferência e depois do desligamento: sem escala (FQ), mesmo que o dia já tivesse turno ou folga
+  const fora = (id,d) => { if(!st.grade[id]) st.grade[id]={}; st.grade[id][d]='FQ'; if(st.auto && st.auto[id]) delete st.auto[id][d]; };
   for(const p of st.equipe){
     const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q) continue;
     for(let d=1; d<=n; d++){
-      if(q.admissao && iso(d) < q.admissao) put(p.id,d,'FQ');
-      if(q.aviso && iso(d) > q.aviso) put(p.id,d,'FQ');
+      if(q.admissao && iso(d) < q.admissao) fora(p.id,d);
+      if(q.transfEm && iso(d) < q.transfEm) fora(p.id,d);
+      if(q.aviso && iso(d) > q.aviso) fora(p.id,d);
     }
   }
   for(const f of hc.ferias||[]){
@@ -1676,12 +1679,31 @@ function preencherPeloQuadro(st, hc){
     for(let d=1; d<=n; d++) if((!a.ini || iso(d)>=a.ini) && (!a.fim || iso(d)<=a.fim)) put(p.id,d,'AF');
   }
 }
+// Saída de quem não está mais no quadro da loja (pedido do RH, 30/11/2026): a pessoa continua na escala e só os dias
+// depois da saída ficam sem escala. Desligamento: sai no dia seguinte à data (aviso do bloco, lista DESLIGAMENTOS ou a
+// última data vista). Transferência: sai no dia em que começa na outra loja (data do bloco da loja nova).
+const numLoja = l => parseInt(String(l).replace(/\D+/g, ''), 10);
+const ddmm = iso => iso.slice(8,10) + '/' + iso.slice(5,7);
+function saidaDaLoja(p, hc){
+  const dl = ((hc && hc.desligados) || []).find(x=>x.data && mesmaPessoa(x.nome, p.nome));
+  if(dl) return {ini: isoMais(dl.data, 1), txt: 'desligado(a) em ' + ddmm(dl.data)};
+  const h = hcDoMes(S.mes);
+  if(h) for(const [loja, d] of Object.entries(h.lojas)){
+    if(loja===S.loja) continue;
+    const q = (d.equipe||[]).find(x=>x.origem && numLoja(x.origem)===numLoja(S.loja) && mesmaPessoa(x.nome, p.nome));
+    if(q) return q.transfEm ? {ini: q.transfEm, txt: 'transferido(a) para a ' + loja + ' em ' + ddmm(q.transfEm)} : {ini: null, txt: 'transferido(a) para a ' + loja + ' (o quadro não traz a data)'};
+  }
+  if(p.desligEm) return {ini: isoMais(p.desligEm, 1), txt: 'desligado(a) em ' + ddmm(p.desligEm)};
+  return null;
+}
 function diffQuadro(){
   const hc = hcLoja(S.loja, S.mes); if(!hc) return null;
   const naEscala = S.equipe.filter(p=>!p.foraQuadroOk);
   const novos = hc.equipe.filter(q=>!S.equipe.some(p=>mesmaPessoa(p.nome,q.nome)));
   const afast = (hc.afastados||[]).map(a=>a.nome).concat((hc.ferias||[]).map(f=>f.nome));
-  const saidas = naEscala.filter(p=>!hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome)));
+  // quem já teve a saída marcada não aparece de novo (quem ficou sem data volta a aparecer quando o quadro trouxer a data)
+  const saidas = naEscala.filter(p=>!hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome))
+    && !p.saida && !(p.saidaSemData && !((saidaDaLoja(p, hc)||{}).ini)));
   const mudancas = [];
   for(const p of S.equipe){ const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q) continue;
     if(CARGOS.includes(q.cargo) && q.cargo!==p.cargo) mudancas.push({p, campo:'cargo', de:p.cargo, para:q.cargo});
@@ -1691,9 +1713,16 @@ function diffQuadro(){
 function sincronizar(){
   const D = diffQuadro(); if(!D) return;
   D.novos.forEach(q=>S.equipe.push(pessoaDoQuadro(q)));
-  D.saidas.forEach(p=>{ S.equipe = S.equipe.filter(x=>x.id!==p.id); delete S.grade[p.id]; });
+  const [y,m] = S.mes.split('-').map(Number), n = new Date(y,m,0).getDate(), iso = d => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  D.saidas.forEach(p=>{
+    const sd = saidaDaLoja(p, D.hc);
+    if(sd && sd.ini){
+      p.saida = sd.ini; delete p.saidaSemData; p.obsQ = sd.txt;
+      for(let d=1; d<=n; d++) if(iso(d) >= sd.ini) setG(p.id, d, 'FQ');   // do dia da saída em diante: sem escala
+    } else { p.saidaSemData = true; p.obsQ = (sd ? sd.txt : 'saiu do quadro sem data de desligamento') + ': marque FQ a partir do dia em que deixou a loja'; }
+  });
   D.mudancas.forEach(m=>{ m.p[m.campo] = m.para; if(m.campo==='sexo') m.p.sexoNome = false; });
-  S.equipe.forEach(p=>{ const q = D.hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(q){ p.obsQ = obsQuadro(q); p.quadro = true; } });
+  S.equipe.forEach(p=>{ const q = D.hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(q){ p.obsQ = obsQuadro(q); p.quadro = true; delete p.saida; delete p.saidaSemData; if(q.aviso) p.desligEm = q.aviso; } });
   preencherPeloQuadro(S, D.hc);
 }
 
@@ -1742,9 +1771,10 @@ function lerMesQuadro(L, ano){
       if(nome.toUpperCase().includes('[VAGA]')){ vagas++; continue; }
       let origem = null; const mo = nome.match(/^\s*(\d+)\s*→\s*(.+)$/); if(mo){ origem = mo[1]; nome = mo[2].trim(); }
       const [cg, obs] = limpaCargo(cargo);
-      equipe.push({nome:titulo(nome), cargo:cg||'Vendedor', origem, obs, aviso: obs.startsWith('Aviso') ? dataMes(obs, ano) : null});
+      // transferido ("18 → Fulano", cargo "Vendedor: 19/11"): a data é o 1º dia na loja nova
+      equipe.push({nome:titulo(nome), cargo:cg||'Vendedor', origem, obs, aviso: obs.startsWith('Aviso') ? dataMes(obs, ano) : null, transfEm: origem && !obs.startsWith('Aviso') ? dataMes(obs, ano) : null});
     }
-    if(equipe.length) lojas[loja] = {shopping, equipe, vagas, ferias:[], afastados:[]};
+    if(equipe.length) lojas[loja] = {shopping, equipe, vagas, ferias:[], afastados:[], desligados:[]};
   }
   for(let r=0;r<n;r++) for(let c=0;c<16;c++){
     const v = semAcento(String(cel(r,c)||'').trim()).toUpperCase(); let tipo = null;
@@ -1759,6 +1789,8 @@ function lerMesQuadro(L, ano){
         // "Aviso: 26/12", "Pedido 10/12"...: a pessoa sai da escala depois da data (se o bloco da loja ainda não marcou)
         const dt = dataMes(info, ano), q = lojas[loja].equipe.find(x=>mesmaPessoa(x.nome, nome));
         if(dt && q && !q.aviso){ q.aviso = dt; if(!q.obs) q.obs = 'Desligamento '+info; }
+        // fica guardado mesmo depois que o RH tira a pessoa do bloco da loja (a escala mantém a pessoa até a data)
+        if(dt) lojas[loja].desligados.push({nome, data:dt});
       }
       else {
         // período do afastamento, quando vier preenchido (dd/mm a dd/mm); sem período vale o mês inteiro
@@ -2857,7 +2889,7 @@ function renderCfg(){
     const nac = Object.entries(feriadosNacionais(ano)).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>k.slice(3)+'/'+k.slice(0,2)+' '+n).join(' · ');
     const cidades = [...new Set(Object.values(CIDADE_LOJA_PADRAO).concat(Object.values(P.cidades||{}), P.feriados.map(f=>f.onde).filter(o=>/\//.test(o))))].sort();
     const ufs = [...new Set(cidades.map(ufDaCidade).filter(Boolean))].sort();
-    c.innerHTML = `<h3>Feriados com o shopping aberto</h3><div class="dica" style="margin:0 0 10px">No feriado a escala funciona como num domingo: quem trabalha faz <b>DOM</b> (horário de domingo, aba Horários), vale o mínimo de pessoas do domingo (%) e pelo menos um responsável na loja; quem não trabalha fica de folga (conta como a folga da semana) e a semana não é cobrada por horas a menos. O gerador ("Gerar sugestão") já monta assim. Dia em que o shopping fecha fica na aba "Shopping fechado".</div>
+    c.innerHTML = `<h3>Feriados com o shopping aberto</h3><div class="dica" style="margin:0 0 10px">No feriado a escala funciona como num domingo: quem trabalha faz <b>INT</b> (intermediário) no horário de domingo (aba Horários), vale o mínimo de pessoas do domingo (%) e pelo menos um responsável na loja; quem não trabalha fica de folga (conta como a folga da semana) e a semana não é cobrada por horas a menos. O gerador ("Gerar sugestão") já monta assim. Dia em que o shopping fecha fica na aba "Shopping fechado".</div>
       <p class="nuvem" style="margin:0 0 10px"><b>Nacionais</b> (todas as lojas, por lei) em ${ano}: ${esc(nac)}</p>
       <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Quando</th><th>Nome</th><th>Onde vale</th><th></th></tr></thead><tbody>${
         P.feriados.map((f,i)=>`<tr><td><input data-fr="${i}" data-k="quando" value="${esc(quandoTxt(f.quando))}" placeholder="DD/MM ou Páscoa+60" maxlength="12" style="width:130px" aria-label="Quando"></td><td><input data-fr="${i}" data-k="nome" value="${esc(f.nome)}" maxlength="60" aria-label="Nome do feriado" style="width:100%;min-width:260px"></td><td><input data-fr="${i}" data-k="onde" value="${esc(ondeTxt(f.onde))}" list="cfgOndes" maxlength="64" placeholder="Cidade/UF ou Estado SP" aria-label="Onde vale"></td><td style="text-align:right"><button class="btn peq fant" type="button" data-frdel="${i}">Remover</button></td></tr>`).join('')
@@ -3196,8 +3228,10 @@ const hm = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
 const fmtHM = min => String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');
 function janela(code, x){
   if(isHE(code)) code = TURNO_DE[code];
+  // feriado com o shopping aberto (pedido do RH, 30/11/2026): quem trabalha faz INT no horário de domingo
+  if(code==='INT' && x.dom && x.dow!==0){ const t = padraoDe(x).DOM; return [hm(t[0]), hm(t[1])]; }
   if(TURNOS[code]){ const t = faixaTurno(padraoDe(x), code, x); return [hm(t[0]), hm(t[1])]; }
-  if(code==='DOM' && x.dom){ const t = padraoDe(x).DOM; return [hm(t[0]), hm(t[1])]; }
+  if(code==='DOM' && x.dow===0){ const t = padraoDe(x).DOM; return [hm(t[0]), hm(t[1])]; }
   return null;
 }
 function horario(code, x){ const j = janela(code,x); if(j) return fmtHM(j[0])+'–'+fmtHM(j[1]); return ''; }
@@ -3226,7 +3260,7 @@ function horarioNoMes(code){
   if(!S || !S.mes) return '';
   const dias = diasDoMes(), out = []; let ult = '';
   for(const x of dias){
-    if(code==='DOM' ? !x.dom : x.dom) continue;
+    if(code==='DOM' ? x.dow!==0 : x.dom) continue;
     const t = code==='DOM' ? padraoDe(x).DOM : faixaTurno(padraoDe(x), code, x), txt = t.join('–') + (x.dow===6 && code!=='DOM' && padraoDe(x).sab ? ' (sáb)' : '');
     if(txt!==ult){ out.push((out.length ? 'a partir de ' + x.d + '/' + S.mes.slice(5) + ': ' : '') + txt); ult = txt; }
   }
@@ -3236,6 +3270,7 @@ const descSemHora = d => String(d||'').replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1
 // horas efetivas = horário do padrão − intervalo (com os padrões de sempre: 8h24 na 5x2, 7h20 na 6x1, 6h no domingo)
 function horasFaixa(t, p){ return Math.round(hm(t[1]) - hm(t[0]) - (+p.intervalo||0)) / 60; }
 function horas(code, x){
+  if(code==='INT' && x && x.dom && x.dow!==0){ const p = padraoDe(x); return horasFaixa(p.DOM, p); }   // feriado: INT no horário do domingo
   if(TURNOS[code]){ const p = padraoDe(x); return horasFaixa(faixaTurno(p, code, x), p); }
   if(code==='DOM'){ const p = padraoDe(x); return horasFaixa(p.DOM, p); }
   return 0;
@@ -3317,7 +3352,7 @@ function renderPedidos(){
     lista.map(pd=>{ const p = S.equipe.find(x=>x.id===pd.pid); return `<tr><td>${esc(p.nome)}</td><td>${esc(PEDIDOS[pd.tipo])}</td><td>${esc(fmtDias(pd.dias))}</td><td style="color:var(--gx-muted)">${esc(pd.obs||'')}</td><td><button class="btn fant peq" data-delped="${pd.id}" aria-label="Remover pedido">✕</button></td></tr>`; }).join('')
   }</tbody></table>` : '<div class="vazio" style="margin-top:12px">Nenhum pedido. Ex.: "Maria Clara folga dia 3", "João abertura 5 a 9", "Ana dayoff 18", "Pedro hora extra fechamento dia 12".</div>';
 }
-function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDoMes()[d-1]; return x && x.dom ? 'HED' : tipo; }
+function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDoMes()[d-1]; return x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : tipo); }
 function addPedido(pid, tipo, dias, obs){
   origem('Pedido');
   if(travada()) return;
@@ -3698,6 +3733,7 @@ function validar(){
     const J = confianca(p) ? {sems:[], probs:[]} : jornadaPessoa(p, diasP);
     for(const w of J.sems){ w.probs.forEach(t=>prob.push(`semana ${w.rot}: ${t}`)); w.avisos.forEach(t=>alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · semana ${w.rot}: ${esc(t)}`})); }
     J.probs.forEach(t=>prob.push(t));
+    if(p.saidaSemData) alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · ${esc(p.obsQ||'saiu do quadro sem data')}`});
     // domingos: mulher folga um sim e um não; homem ao menos 1 a cada 3
     const limite = p.sexo==='F' ? 2 : 3;
     let dSeq = [];
@@ -3708,8 +3744,8 @@ function validar(){
       if(c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
     }
     for(const x of dias){ const c=g(p.id,x.d);
-      if(c==='DOM' && !x.dom) prob.push(`dia ${x.d}: DOM só vale aos domingos e feriados`);
-      if(x.dom && x.dow!==0 && c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar DOM ou FO`); }
+      if(c==='DOM' && x.dow!==0) prob.push(`dia ${x.d}: DOM só vale aos domingos${x.dom ? ' (no feriado é INT)' : ''}`);
+      else if(x.dom && x.dow!==0 && c && isTrab(c) && TURNO_DE[c]!=='INT') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar INT ou FO`); }
     // total de folgas do mês
     const temNeutro = dias.some(x=>isNeutro(g(p.id,x.d)));
     const req = folgasMes(diasP);
@@ -3743,7 +3779,7 @@ function validar(){
       if(tv && c[tv]!=null) c[tv]++;
       if(naLoja(v)) c.tot++;
       if(!isNeutro(v)) c.disp++;
-      if(ehLider(p)){ if(tv==='ABE') c.lidABE++; if(tv==='FEC') c.lidFEC++; if(tv==='DOM') c.lidDOM++; }
+      if(ehLider(p)){ if(tv==='ABE') c.lidABE++; if(tv==='FEC') c.lidFEC++; if(tv==='DOM' || (tv==='INT' && x.dom && x.dow!==0)) c.lidDOM++; }
       if(isFora(v) && CHAVE.includes(p.cargo)) c.chaveOff.add(p.cargo);
     }
     const cheio = S.equipe.length && S.equipe.every(p=>g(p.id,x.d));
@@ -4410,7 +4446,7 @@ function gerar(){
   // turnos
   for(const x of dias){
     const vazias = ordem.filter(p=>!g(p.id,x.d));
-    if(x.dom){ vazias.forEach(p=>setAuto(p.id,x.d,'DOM')); continue; }
+    if(x.dom){ const cd = x.dow===0 ? 'DOM' : 'INT'; vazias.forEach(p=>setAuto(p.id,x.d,cd)); continue; }
     const cnt = {ABE:0,INT:0,FEC:0}, lid = {ABE:0,FEC:0};
     S.equipe.forEach(p=>{ const c=TURNO_DE[g(p.id,x.d)]; if(c && cnt[c]!=null) cnt[c]++; if(ehLider(p) && c && lid[c]!=null) lid[c]++; });
     const put = (p,t) => { setAuto(p.id,x.d,t); cnt[t]++; if(ehLider(p) && lid[t]!=null) lid[t]++; };
@@ -4695,7 +4731,7 @@ function renderRegrasDinamicas(){
   // feriados com o shopping aberto no mês da loja: funcionam como domingo
   let fm = []; try{ if(S && S.mes && S.loja) fm = diasDoMes().filter(x=>x.feriado && x.dow!==0).map(x=>String(x.d).padStart(2,'0') + '/' + S.mes.slice(5) + ' ' + x.feriado); }catch(e){}
   d.innerHTML = (HORARIO_NA_GRADE ? `Domingo das ${esc(p.DOM[0])} às ${esc(p.DOM[1])}. ` : '') + `Todos os turnos têm ${tInt} de intervalo, que não entra nas horas. `
-    + `Feriado com o shopping aberto funciona como domingo: quem trabalha faz DOM${fm.length ? ` (neste mês: <b>${esc(fm.join(', '))}</b>)` : ''}.`;
+    + `Feriado com o shopping aberto funciona como domingo: quem trabalha faz INT (intermediário), no horário do domingo${fm.length ? ` (neste mês: <b>${esc(fm.join(', '))}</b>)` : ''}.`;
   const ds = PAINEL.fechados.map(x=>x.dm.slice(3) + '/' + x.dm.slice(0,2));
   f.style.display = ds.length ? '' : 'none';
   f.innerHTML = `<b>${esc(ds.length > 1 ? ds.slice(0,-1).join(', ') + ' e ' + ds[ds.length-1] : ds[0] || '')}</b>: shopping fechado em todos os anos. Todo mundo fica de folga, e essa folga conta como a folga da semana.`;
@@ -4753,7 +4789,7 @@ function renderDia(V){
   const hs = []; for(let hh=10; hh<=22; hh++) hs.push(hh);
   const grade = hs.map(hh=>`<i class="gl" style="left:${pct(hh*60)}"></i>`).join('');
   let h = '';
-  if(x.dom){ const c = V.cob[x.d]; h += `<p style="margin:0 0 12px">${x.dow===0 ? 'Domingo' : 'Feriado (' + esc(x.feriado) + ', horário de domingo)'}: <b>${c.tot}</b> de ${c.disp} disponíveis trabalhando (mínimo ${S.p.domPct}% = ${c.domMin}).</p>`; }
+  if(x.dom){ const c = V.cob[x.d]; h += `<p style="margin:0 0 12px">${x.dow===0 ? 'Domingo' : 'Feriado (' + esc(x.feriado) + ', INT no horário de domingo)'}: <b>${c.tot}</b> de ${c.disp} disponíveis trabalhando (mínimo ${S.p.domPct}% = ${c.domMin}).</p>`; }
   h += `<div class="dd-box"><div class="dd-g dd-esc"><span>Colaborador</span><div class="horas">${hs.map(hh=>`<span style="left:${pct(hh*60)}">${hh}h</span>`).join('')}</div><span style="text-align:right">Almoço</span></div>`;
   const ordemT = {ABE:0,INT:1,FEC:2,DOM:1};
   A.lista.sort((a,b)=>ordemT[TURNO_DE[a.c]]-ordemT[TURNO_DE[b.c]] || a.alm[0]-b.alm[0]);
@@ -5440,7 +5476,7 @@ function pintar(td){
   if(travada()){ pintando = false; return; }
   const id = td.dataset.id, d = +td.dataset.d;
   let cod = pincel;
-  if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dom ? 'HED' : 'HE'+turnoHE; }
+  if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : 'HE'+turnoHE); }
   if(g(id,d)===cod) return;
   origem('Edição na grade'); setG(id,d,cod); agendarRender();
 }
@@ -5767,7 +5803,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, feriadosDaLoja, cidadeDaLoja, dataRegra, get PAINEL(){ return PAINEL; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
