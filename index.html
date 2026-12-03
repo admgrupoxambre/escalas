@@ -190,6 +190,9 @@ tr.cob td.tol{background:#FEF6E7!important;color:var(--gx-warning)}
 tr.cob td.baixo{background:#FDECEC!important;color:var(--gx-danger)}
 tr.cob:first-of-type td{border-top:2px solid var(--gx-border)}
 td.nome-cel .cg{display:block;font-size:10px;color:var(--gx-muted);font-weight:500}
+.raio-bt{width:22px;height:22px;border-radius:999px;border:0;padding:0;background:#FF641C;display:inline-grid;place-items:center;margin-right:6px;vertical-align:middle;cursor:pointer;box-shadow:0 2px 6px -2px rgba(255,100,28,.7);float:left}
+.raio-bt svg{width:13px;height:13px;fill:#151820}.raio-bt:hover{filter:brightness(1.06)}.raio-bt:focus-visible{outline:2px solid #151820;outline-offset:2px}
+@media print{.raio-bt{display:none}}
 
 /* Alertas */
 .alertas{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}
@@ -4261,6 +4264,19 @@ function salvarRegras(){
 }
 
 /* ================= Geração automática ================= */
+// Raio na linha (pedido do RH, 03/12/2026): gera a escala só de quem tem dias vazios. As outras linhas ficam exatamente
+// como estão (o gerador as trata como lançamentos fixos e a cobertura do dia já conta com elas).
+function gerarSoPessoa(pid){
+  const antesGrade = clonar(S.grade), antesAuto = clonar(S.auto || {}), antesRegra = new Set(REGRA_TURNO);
+  S.auto = {};                                    // nada dos outros é "sugestão": o gerador não mexe neles
+  gerar();
+  const novoAuto = clonar((S.auto || {})[pid] || {}), novaRegra = [...REGRA_TURNO].filter(k=>k.startsWith(pid + '|'));
+  Object.keys(S.grade).forEach(id=>{ if(id!==pid) delete S.grade[id]; });
+  Object.keys(antesGrade).forEach(id=>{ if(id!==pid) S.grade[id] = antesGrade[id]; });
+  S.auto = antesAuto; S.auto[pid] = Object.assign({}, antesAuto[pid] || {}, novoAuto);
+  REGRA_TURNO = new Set([...antesRegra].filter(k=>!k.startsWith(pid + '|')).concat(novaRegra));
+  return Object.keys(novoAuto).length;
+}
 function gerar(){
   REGRA_TURNO = new Set();
   // refaz do zero o que a sugestão anterior preencheu; lançamentos manuais e marcações do quadro ficam
@@ -4913,10 +4929,13 @@ function renderCorpo(semCarimbo){
   for(const x of dias) h += `<th class="${x.fer?'fer':''} ${x.dow===0?'dom':''} ${iniSem(x)?'ini-sem':''} ${x.reg==='6x1'?'r6':''} ${ini5(x)?'ini-5x2':''}">${DIAS_SEM[x.dow]}</th>`;
   h += '<th></th><th></th><th></th><th></th><th></th><th>mês</th><th>5x2</th></tr></thead><tbody>';
   if(!S.equipe.length) h += `<tr><td class="fixo" colspan="2" style="color:var(--gx-muted)">Adicione a equipe acima</td>${dias.map(()=>'<td></td>').join('')}<td colspan="7"></td></tr>`;
+  // raio só para quem pode editar e quando já existe ao menos uma linha completa (linha nova numa escala montada)
+  const podeRaio = !(typeof bloqueioEdicao==='function' && bloqueioEdicao()) && S.equipe.some(q=>dias.every(x=>g(q.id,x.d)));
   for(const p of S.equipe){
     const r = porPessoa[p.id];
     const sub = [p.turno&&p.turno!=='ROT'?'fixo '+TURNOS[p.turno].nome.toLowerCase():'rotativo'].filter(Boolean).join(' · ');
-    h += `<tr><td class="fixo nome-cel" title="${esc(p.nome)}${confianca(p)?' · '+esc(OBS_CONF):''}">${esc(p.nome||'Sem nome')}<span class="cg">${confianca(p) ? '<span class="selo-conf">Cargo de confiança</span>' : esc(sub)}</span></td><td class="fixo2">${esc(p.cargo)}</td>`;
+    const raio = podeRaio && dias.some(x=>!g(p.id,x.d)) ? `<button type="button" class="raio-bt" data-raio="${p.id}" title="Gerar a escala só de ${esc(p.nome||'Sem nome')} (os outros não mudam)" aria-label="Gerar a escala só de ${esc(p.nome||'Sem nome')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>` : '';
+    h += `<tr><td class="fixo nome-cel" title="${esc(p.nome)}${confianca(p)?' · '+esc(OBS_CONF):''}">${raio}${esc(p.nome||'Sem nome')}<span class="cg">${confianca(p) ? '<span class="selo-conf">Cargo de confiança</span>' : esc(sub)}</span></td><td class="fixo2">${esc(p.cargo)}</td>`;
     for(const x of dias){
       const c = g(p.id,x.d), k = COD[c], hr = confianca(p) ? '' : horarioGrade(c,x), pdx = pedDia[p.id] && pedDia[p.id][x.d];
       h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''}" data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
@@ -5705,6 +5724,15 @@ function alternarVisao(){ VISAO_GERENTE = !VISAO_GERENTE; renderEquipe(); render
 $('btnVisao').addEventListener('click', alternarVisao);
 $('faixaVisao').addEventListener('click', e=>{ if(e.target.id==='faixaVoltar') alternarVisao(); });
 $('rgPadrao').addEventListener('click', ()=>{ if(!ehRH()) return; aplicarRegras({}); salvarRegras(); render(); toast('Regras de volta ao padrão'); });
+// raio da linha: gera só a escala daquela pessoa (dias vazios); ninguém mais muda
+$('gradeWrap').addEventListener('click', e=>{
+  const b = e.target.closest('[data-raio]'); if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  if(travada()) return;
+  const p = S.equipe.find(q=>q.id===b.dataset.raio); if(!p) return;
+  origem('Gerar escala de ' + (p.nome||'colaborador')); const n = gerarSoPessoa(p.id); render();
+  toast(n ? `Escala de ${p.nome} gerada (${n} dia(s)) · os demais não mudaram` : `Nada a gerar para ${p.nome}: os dias já estão preenchidos ou sem escala`);
+});
 $('btnGerar').addEventListener('click', ()=>{
   if(!S.equipe.length){ toast('Adicione a equipe primeiro'); return; }
   if(travada()) return;
