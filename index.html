@@ -190,6 +190,10 @@ tr.cob td.tol{background:#FEF6E7!important;color:var(--gx-warning)}
 tr.cob td.baixo{background:#FDECEC!important;color:var(--gx-danger)}
 tr.cob:first-of-type td{border-top:2px solid var(--gx-border)}
 td.nome-cel .cg{display:block;font-size:10px;color:var(--gx-muted);font-weight:500}
+.qd-aviso{border:1px solid var(--gx-border);border-left:4px solid #FF641C;border-radius:14px;padding:12px 14px;margin:0 0 12px;background:var(--gx-surface);color:var(--gx-text);font-size:13.5px}
+.qd-aviso ul{margin:6px 0 0;padding-left:18px}.qd-aviso li{margin:2px 0}
+.qd-aviso .qd-imp{margin-top:8px;padding-top:8px;border-top:1px dashed var(--gx-border)}.qd-aviso .qd-imp.ok{color:var(--gx-text-2)}
+.qd-aviso .qd-bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .raio-bt{width:22px;height:22px;border-radius:999px;border:0;padding:0;background:#FF641C;display:inline-grid;place-items:center;margin-right:6px;vertical-align:middle;cursor:pointer;box-shadow:0 2px 6px -2px rgba(255,100,28,.7);float:left}
 .raio-bt svg{width:13px;height:13px;fill:#151820}.raio-bt:hover{filter:brightness(1.06)}.raio-bt:focus-visible{outline:2px solid #151820;outline-offset:2px}
 @media print{.raio-bt{display:none}}
@@ -1262,6 +1266,7 @@ body.abertura-on .topo,body.abertura-on .lateral,body.abertura-on .rodape,body.a
         </div>
       </div>
     </div>
+    <div id="quadroAvisos"></div>
     <div class="grade-wrap" id="gradeWrap"></div>
     <div class="obs-conf" id="obsConf" style="display:none"></div>
     <div class="dica">Escolha um código na barra e clique (ou arraste) nas células. Errou? Use <b>Desfazer</b> (Ctrl+Z) e <b>Refazer</b> (Ctrl+Y). A barra acompanha a rolagem, e as colunas Colaborador e Cargo ficam paradas quando a grade rola para o lado. Clique no número do dia para ver os horários e almoços daquele dia. Cada vez que você clica em Gerar sugestão, ela refaz o que a sugestão anterior montou. O que você lançou à mão, os pedidos e as marcações do quadro ficam como estão.</div>
@@ -2038,6 +2043,8 @@ async function abrirDoBanco(loja, mes, inicial){
       ESCALA_NO_PORTAL = false; notaLeitura();
       if(S.loja===loja && S.mes===mes){ S = novoEstado(loja, mes); renderConfig(); renderEquipe(); render(true); }
     } else if(inicial){ renderConfig(); renderBaseStatus(); renderEquipe(); render(true); }
+    // mudanças do quadro entram sozinhas (só em rascunho/devolvida, para quem pode editar)
+    if(S.loja===loja && S.mes===mes && aplicarQuadroAuto()){ renderEquipe(); render(); renderNotif(); }
   }catch(e){ console.error(e); }
 }
 // escala de outro mês da mesma loja (semanas que atravessam o mês)
@@ -2071,7 +2078,13 @@ async function salvarBase(){
 function salvarEscalaBanco(){
   if(!API_URL || !SESSAO) return;
   clearTimeout(tNuvem); nuvemPend = true;
-  tNuvem = setTimeout(()=>{
+  tNuvem = setTimeout(enviarEscalaBanco, 1500);
+}
+// envio pendente sai na hora (troca de loja/mês): vai a escala que estava aberta, não a próxima
+function salvarEscalaBancoJa(){ if(tNuvem && nuvemPend){ clearTimeout(tNuvem); enviarEscalaBanco(); } }
+function enviarEscalaBanco(){
+  {
+    tNuvem = null;
     const corpo = {loja:S.loja, mes:S.mes, salvoEm:S.salvoEm||Date.now(), resumo:resumoAtual, estado:JSON.parse(JSON.stringify(S))};
     // histórico de alterações: o que mudou desde o último salvamento (quem alterou, o Apps Script tira da sessão)
     const kH = corpo.loja+'|'+corpo.mes, antH = BASE_NUVEM[kH], orig = tirarOrigem();
@@ -2087,7 +2100,7 @@ function salvarEscalaBanco(){
       if(e.conflito || /está (enviada|aprovada|publicada)|enviada ao RH/.test(e.message)){ toast(e.conflito ? 'Outra pessoa alterou esta escala: carreguei a versão mais nova' : e.message); abrirDoBanco(corpo.loja, corpo.mes); }
       else statusSalvo('erro', e.message);
     });
-  }, 1500);
+  }
 }
 /* ---------- "Carregar base do quadro" no topo (RH): aparece junto com o botão da tela da escala ---------- */
 (function(){
@@ -2472,7 +2485,13 @@ async function checarMesAtual(){
 }
 // admissões e desligamentos do quadro que ainda não estão na escala aberta
 function alertaQuadro(){
-  if(SOU_RH || SOU_SUP || !S || !HC) return null;
+  if(SOU_SUP || !S || !HC) return null;
+  const pend = (S.avisosQuadro || []).filter(a=>!a.visto);
+  if(pend.length){ const it = pend.flatMap(a=>a.itens), imp = pend.reduce((n,a)=>n + a.impacto.length, 0);
+    return {chave:'qa' + pend.map(a=>a.id).join(''), tipo:'informativo', quando:pend[pend.length-1].em, pendente:true,
+      titulo:`Quadro de ${MESES[+S.mes.slice(5)-1]} · ${S.loja}: a escala já foi ajustada`,
+      texto: it.map(i=>i.nome + ' (' + (i.tipo==='entrada' ? 'entrou' : i.tipo==='saida' ? 'saiu' : 'cargo') + ')').join(', ') + (imp ? ` · ${imp} ponto(s) da escala para conferir: veja o aviso acima da grade` : ' · veja o aviso acima da grade')}; }
+  if(SOU_RH) return null;
   const D = diffQuadro(); if(!D || (!D.novos.length && !D.saidas.length)) return null;
   const avisos = D.hc.equipe.filter(q=>q.aviso && q.aviso.slice(0,7)===S.mes).map(q=>`${q.nome} até ${q.aviso.slice(8,10)}/${q.aviso.slice(5,7)}`);
   return {chave:'qd'+S.loja+S.mes+D.novos.length+D.saidas.length, tipo:'informativo', quando:Date.now(), pendente:true, sync:true,
@@ -2587,6 +2606,7 @@ async function recarregarBase(){
   try{
     const b = await api('base.get'); if(!b.base) return;
     HC = b.base;
+    aplicarQuadroAuto();   // a escala aberta recebe a mudança na hora (mesmas condições de quando abre)
     if(SOU_RH && !VER_COMO){ try{ localStorage.setItem('xambre.escala5x2.headcount', JSON.stringify(HC)); }catch(e){} }
     if(!VER_COMO && (SOU_RH || (SESSAO && SESSAO.perfil==='OPERACOES'))) LOJAS = calcLojas();
     renderBaseStatus(); renderEquipe(); render(true); if(SOU_RH || SOU_SUP) renderVG(); renderNotif();
@@ -3170,6 +3190,7 @@ function salvar(semCarimbo){
   clearTimeout(tSalvar);
   if(!semCarimbo) salvarEscalaBanco();
   tSalvar = setTimeout(()=>{
+    tSalvar = null;
     const ok = storeSet(chave(S.loja,S.mes), JSON.stringify(S));
     storeSet('xambre.escala5x2.ultimaEquipe.'+S.loja, JSON.stringify(S.equipe));
     storeSet('xambre.escala5x2.ultimaLoja', S.loja);
@@ -3740,7 +3761,19 @@ function validar(){
     // domingos: mulher folga um sim e um não; homem ao menos 1 a cada 3
     const limite = p.sexo==='F' ? 2 : 3;
     let dSeq = [];
-    for(const x of doms){
+    if(regraDomNova()){
+      // a partir de jan/2027: conta o fim do mês anterior e também não pode folgar 2 domingos seguidos
+      const ant = domsAnteriores(p); let fSeq = [];
+      ant.forEach(c=>{ if(naLoja(c)){ dSeq.push('ant'); fSeq = []; } else if(folgaDom(c)){ fSeq.push('ant'); dSeq = []; } else { dSeq = []; fSeq = []; } });
+      const nome = l => l.map(d=>d==='ant' ? 'último do mês anterior' : d).join(', ');
+      for(const x of doms){
+        const c = g(p.id,x.d);
+        if(naLoja(c)){ dSeq.push(x.d); fSeq = []; if(dSeq.length>=limite) prob.push(`${limite} domingos seguidos trabalhando (${nome(dSeq.slice(-limite))})${p.sexo==='F'?': mulher trabalha um domingo e folga o outro':': homem trabalha no máximo 2 domingos seguidos'}`); }
+        else if(folgaDom(c)){ fSeq.push(x.d); dSeq = []; if(fSeq.length>=2) prob.push(`2 domingos seguidos de folga (${nome(fSeq.slice(-2))}): ${p.sexo==='F'?'mulher trabalha um domingo e folga o outro':'homem folga 1 domingo e trabalha até 2'}`); }
+        else { dSeq = []; fSeq = []; }
+        if(c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
+      }
+    } else for(const x of doms){
       const c = g(p.id,x.d);
       if(naLoja(c)){ dSeq.push(x.d); if(dSeq.length===limite) prob.push(`${limite} domingos seguidos trabalhando (${dSeq.join(', ')})${p.sexo==='F'?': mulher folga um domingo sim e outro não':''}`); }
       else dSeq = [];
@@ -3855,6 +3888,21 @@ const isDescanso = c => isFolga(c);   // FO, FF, Dayoff e CO. Folga trabalhada (
 /* ================= Meses vizinhos (semanas que atravessam o mês) ================= */
 const VIZ = {}, VIZ_BUSCA = {};
 function mesDelta(mes, k){ let [y,m] = mes.split('-').map(Number); m += k; while(m<1){ m+=12; y--; } while(m>12){ m-=12; y++; } return y+'-'+String(m).padStart(2,'0'); }
+// Domingos a partir de janeiro/2027 (pedido do RH, 11/12/2026): mulher trabalha 1 domingo e folga o outro; homem
+// trabalha no máximo 2 seguidos e folga 1; ninguém folga 2 domingos seguidos. A virada de mês conta (os últimos
+// domingos do mês anterior entram na conta). Até dezembro/2026 vale a regra antiga, sem mudança.
+const DOM_REGRA_NOVA = '2027-01';
+const regraDomNova = () => !!(S && S.mes && S.mes >= DOM_REGRA_NOVA);
+const folgaDom = c => c==='FO' || c==='FF' || c==='DAY' || c==='CO';
+// códigos dos domingos do mês anterior da pessoa (do mais antigo ao mais recente); vazio se não houver escala
+function domsAnteriores(p){
+  if(!regraDomNova()) return [];
+  const mA = mesDelta(S.mes, -1), e = estadoVizinho(S.loja, mA), id = idNoVizinho(e, p);
+  if(!id || !e.grade || !e.grade[id]) return [];
+  const [y,m] = mA.split('-').map(Number), n = new Date(y,m,0).getDate(), out = [];
+  for(let d=1; d<=n; d++) if(new Date(y,m-1,d).getDay()===0) out.push(e.grade[id][d] || '');
+  return out.slice(-3);
+}
 function estadoVizinho(loja, mes){
   const k = loja+'|'+mes;
   if(!(k in VIZ)){ let o = null; try{ const raw = storeGet(chave(loja,mes)); o = raw ? JSON.parse(raw) : null; }catch(e){} VIZ[k] = o; }
@@ -4264,6 +4312,93 @@ function salvarRegras(){
 }
 
 /* ================= Geração automática ================= */
+// ---------- mudanças do quadro aplicadas sozinhas (pedido do RH, 11/12/2026) ----------
+// Ao abrir a escala (ou quando o quadro muda com ela aberta), quem entrou ganha a linha vazia (com o raio) e quem saiu
+// fica sem escala a partir da saída, sem janela de confirmação. Só em escala que quem abriu pode editar e que está em
+// rascunho/devolvida (enviada, aprovada ou publicada não muda sozinha: continua o aviso para acertar). Cada aplicação
+// vira um aviso acima da grade com o que mudou, o que isso estraga nos dias (abertura, fechamento, domingo, responsável…)
+// e um botão para refazer a escala só daquela data em diante.
+function escalaEditavelAgora(){
+  if(typeof SOMENTE_LEITURA!=='undefined' && SOMENTE_LEITURA) return false;
+  if(typeof SOU_SUP!=='undefined' && SOU_SUP) return false;
+  if(window.__SO_CONSULTA) return false;
+  if(typeof bloqueioEdicao==='function' && bloqueioEdicao()) return false;
+  if(typeof SITUACAO!=='undefined' && typeof API_URL!=='undefined' && API_URL){
+    if(!SITUACAO || SITUACAO._k !== S.loja + '|' + S.mes) return false;              // situação desta escala ainda não chegou
+    if(['carregando','enviada','aprovada','publicada'].includes(SITUACAO.status)) return false;
+  }
+  return true;
+}
+const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+function aplicarQuadroAuto(){
+  if(!HC || !S || !S.loja || !S.mes) return null;
+  const D = diffQuadro(); if(!D) return null;
+  if(!(D.novos.length || D.saidas.length || D.mudancas.some(m=>m.campo==='cargo')) || !escalaEditavelAgora()) return null;
+  const tx = t => String(t).replace(/<[^>]+>/g, ''), ehDia = t => /^Dia \d+/.test(t);
+  const antes = new Set(validar().alertas.map(a=>tx(a.txt)));
+  const nomesNovos = D.novos.map(q=>q.nome), idsSaida = D.saidas.map(p=>p.id), cargos = D.mudancas.filter(m=>m.campo==='cargo').map(m=>({nome:m.p.nome, de:m.de, para:m.para}));
+  sincronizar();
+  // o que a saída estraga nos dias: confere sem as linhas novas (vazias, elas tirariam a conferência dos dias)
+  const idsNovos = S.equipe.filter(p=>nomesNovos.some(n=>mesmaPessoa(n, p.nome))).map(p=>p.id), eq = S.equipe;
+  let depois; S.equipe = eq.filter(p=>!idsNovos.includes(p.id)); try{ depois = validar().alertas.map(a=>tx(a.txt)); } finally { S.equipe = eq; }
+  const impacto = [...new Set(depois.filter(t=>ehDia(t) && !antes.has(t)))];
+  const itens = [];
+  D.novos.forEach(q=>{ const ini = q.admissao || q.transfEm || null;
+    itens.push({tipo:'entrada', nome:q.nome, desde:ini, txt:(q.origem ? 'transferido(a) da ' + q.origem : 'entrou no quadro') + (ini ? ' em ' + ddmm(ini) : '') + ': linha incluída na escala; use o raio na linha para gerar a escala só dele(a)'}); });
+  idsSaida.forEach(id=>{ const p = S.equipe.find(x=>x.id===id); if(!p) return;
+    itens.push({tipo:'saida', nome:p.nome, desde:p.saida || null, txt: p.saida ? (p.obsQ + ': continua na escala até a véspera e fica sem escala a partir de ' + ddmm(p.saida)) : (p.obsQ || 'saiu do quadro sem data')}); });
+  cargos.forEach(c=>itens.push({tipo:'cargo', nome:c.nome, desde:null, txt:'cargo mudou no quadro: ' + c.de + ' → ' + c.para}));
+  const datas = itens.map(i=>i.desde).filter(Boolean).sort();
+  const av = {id:'q' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), em:Date.now(), itens, impacto, desde:datas[0] || null, visto:false};
+  (S.avisosQuadro = S.avisosQuadro || []).push(av);
+  if(S.avisosQuadro.length > 20) S.avisosQuadro = S.avisosQuadro.slice(-20);
+  salvar();
+  return av;
+}
+// data a partir da qual "refazer" mexe: a da mudança, mas nunca um dia que já passou; null se o mês todo já passou
+function dataRefazer(av){
+  const ini = S.mes + '-01', fim = S.mes + '-' + String(diasDoMes().length).padStart(2,'0'), hj = hojeISO();
+  let d = av.desde || hj; if(d < hj) d = hj; if(d < ini) d = ini;
+  return d > fim ? null : d;
+}
+// refaz as sugestões só de um dia em diante; o que vem antes fica exatamente como está (lançamentos manuais ficam)
+function gerarDesde(ini){
+  const n = diasDoMes().length, d0 = ini.slice(0,7) < S.mes ? 1 : (ini.slice(0,7) > S.mes ? n + 1 : +ini.slice(8,10));
+  if(d0 > n) return 0;
+  const antesG = clonar(S.grade), antesA = clonar(S.auto || {}), antesR = new Set(REGRA_TURNO);
+  const so = (obj, f) => { const o = {}; Object.entries(obj || {}).forEach(([id,ds])=>Object.entries(ds || {}).forEach(([d,c])=>{ if(f(+d)) (o[id] = o[id] || {})[d] = c; })); return o; };
+  S.auto = so(antesA, d=>d>=d0);                  // só as sugestões do dia em diante são refeitas
+  gerar();
+  const novoA = clonar(S.auto || {}), ids = new Set(Object.keys(S.grade).concat(Object.keys(antesG)));
+  ids.forEach(id=>{ const gl = S.grade[id] = S.grade[id] || {}; for(let d=1; d<d0; d++){ const v = (antesG[id] || {})[d]; if(v) gl[d] = v; else delete gl[d]; } });
+  S.auto = so(antesA, d=>d<d0); Object.entries(so(novoA, d=>d>=d0)).forEach(([id,ds])=>{ S.auto[id] = Object.assign(S.auto[id] || {}, ds); });
+  const dk = k => +String(k).split('|').pop();
+  REGRA_TURNO = new Set([...antesR].filter(k=>dk(k) < d0).concat([...REGRA_TURNO].filter(k=>dk(k) >= d0)));
+  let mud = 0; ids.forEach(id=>{ for(let d=d0; d<=n; d++) if(((antesG[id] || {})[d] || '') !== ((S.grade[id] || {})[d] || '')) mud++; });
+  return mud;
+}
+function renderAvisosQuadro(){
+  const box = $('quadroAvisos'); if(!box) return;
+  const pend = (S && S.avisosQuadro || []).filter(a=>!a.visto);
+  const qd = t => new Date(t).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+  box.innerHTML = pend.map(a=>{
+    const rf = dataRefazer(a), saiu = a.itens.some(i=>i.tipo==='saida');
+    return `<div class="qd-aviso" role="status"><b>Quadro de colaboradores (${qd(a.em)}): a escala já foi ajustada</b>
+      <ul>${a.itens.map(i=>`<li><b>${esc(i.nome)}</b> · ${esc(i.txt)}</li>`).join('')}</ul>
+      ${a.impacto.length ? `<div class="qd-imp"><b>Isso afeta a escala:</b><ul>${a.impacto.slice(0,10).map(t=>`<li>${esc(t)}</li>`).join('')}${a.impacto.length>10 ? `<li>e mais ${a.impacto.length-10}</li>` : ''}</ul></div>`
+        : (saiu ? '<div class="qd-imp ok">A saída não deixou nenhum dia fora do padrão.</div>' : '')}
+      <div class="qd-bts">${rf ? `<button class="btn ${a.impacto.length ? 'prim' : ''}" type="button" data-qdrefazer="${a.id}" data-desde="${rf}">Refazer a escala de ${ddmm(rf)} em diante</button>` : ''}<button class="btn" type="button" data-qdvisto="${a.id}">Entendi</button></div></div>`;
+  }).join('');
+}
+document.addEventListener('click', e=>{
+  const r = e.target.closest('[data-qdrefazer]'), v = e.target.closest('[data-qdvisto]'); if(!r && !v) return;
+  const a = (S.avisosQuadro || []).find(x=>x.id===(r ? r.dataset.qdrefazer : v.dataset.qdvisto)); if(!a) return;
+  if(r){
+    if(travada()) return;
+    const d = r.dataset.desde; origem('Refazer a escala de ' + ddmm(d) + ' em diante'); const n = gerarDesde(d); a.visto = true; render();
+    toast(`Escala refeita de ${ddmm(d)} em diante (${n} célula(s) mudaram) · antes disso nada mudou`);
+  } else { a.visto = true; salvar(); renderAvisosQuadro(); }
+});
 // Raio na linha (pedido do RH, 03/12/2026): gera a escala só de quem tem dias vazios. As outras linhas ficam exatamente
 // como estão (o gerador as trata como lançamentos fixos e a cobertura do dia já conta com elas).
 function gerarSoPessoa(pid){
@@ -4323,19 +4458,24 @@ function gerar(){
   const idxOf = {};
   ordem.forEach(p=>{ const fem = p.sexo!=='M'; idxOf[p.id] = ehLider(p) ? iL++ : (fem ? iF++ : iM++); });
   const trabDom = {};   // domingos que ficam de trabalho (não podem virar folga depois)
+  const nova = regraDomNova(), antDom = {}; if(nova) S.equipe.forEach(p=>{ antDom[p.id] = domsAnteriores(p); });
   doms.forEach((d,k)=>{
     const w = ws.find(w=>w.dias.some(x=>x.d===d));
     const disp = ordem.filter(p=>!g(p.id,d) && !travado(p,d) && !w.dias.some(x=>isNeutro(g(p.id,x.d))));
-    const seguidosDe = p => { let n=0; for(let j=k-1;j>=0;j--){ if(isFora(g(p.id,doms[j]))) break; n++; } return n; };
+    const seguidosDe = p => { let n=0; for(let j=k-1;j>=0;j--){ if(isFora(g(p.id,doms[j]))) break; n++; }
+      if(n===k && nova){ const ant = antDom[p.id] || []; for(let j=ant.length-1;j>=0 && naLoja(ant[j]);j--) n++; }   // virada de mês
+      return n; };
+    // regra nova: folgou no domingo anterior (deste mês ou o último do mês anterior) → trabalha neste
+    const folgouAntes = p => k>0 ? folgaDom(g(p.id,doms[k-1])) : (nova && folgaDom((antDom[p.id]||[]).slice(-1)[0]));
     const lideresDisp = () => S.equipe.filter(q=>ehLider(q) && !isNeutro(g(q.id,d))).length - liderOff[d];
     // obrigatórios: mulher que trabalhou o domingo anterior; homem que trabalhou os 2 anteriores
-    const obrig = disp.filter(p=>{ const sg = seguidosDe(p); return p.sexo!=='M' ? (k>0 && sg>=1) : sg>=2; });
+    const obrig = disp.filter(p=>{ const sg = seguidosDe(p); return !(nova && folgouAntes(p)) && (p.sexo!=='M' ? ((k>0 || nova) && sg>=1) : sg>=2); });
     obrig.forEach(p=>marcar(p,d));
     // rodízio para equilibrar, respeitando 50% da equipe e pelo menos um líder trabalhando
     disp.filter(p=>!obrig.includes(p)).forEach(p=>{
       const fem = p.sexo!=='M', sg = seguidosDe(p), ix = idxOf[p.id];
       const rodizio = fem ? ((k + ix) % 2 === 0) : ((k + ix) % 3 === 0);
-      const folgouUltimo = k>0 && sg===0;
+      const folgouUltimo = nova ? folgouAntes(p) : (k>0 && sg===0);
       const wi = ws.indexOf(w);
       const semSaldo = w.cheia ? w.dias.filter(x=>folgaGer(g(p.id,x.d))).length >= alvoSemP(p, wi) : saldoParcial(p) <= 0;
       if(rodizio && !folgouUltimo && !semSaldo && !domCheio(d) && !(ehLider(p) && lideresDisp()<=1)) marcar(p,d);
@@ -4347,7 +4487,7 @@ function gerar(){
       const a = ass.find(p=>!obrig.includes(p) && S.auto[p.id] && S.auto[p.id][d]==='FO');
       if(a){ desmarcar(a,d); (trabDom[a.id] = trabDom[a.id] || {})[d] = true; }
       else {
-        const t = trs.find(p=>!travado(p,d) && trabDom[p.id] && trabDom[p.id][d]);
+        const t = trs.find(p=>!travado(p,d) && trabDom[p.id] && trabDom[p.id][d] && !(nova && folgouAntes(p)));   // regra nova: quem folgou no domingo anterior trabalha neste
         if(t && !domCheio(d) && lideresDisp() > 1){ delete trabDom[t.id][d]; marcar(t,d); }
       }
     }
@@ -4996,6 +5136,7 @@ function renderCorpo(semCarimbo){
   if(oc){ oc.style.display = gs.length ? '' : 'none'; oc.innerHTML = gs.length ? `<b>${gs.map(p=>esc(p.nome)).join(', ')}:</b> ${esc(OBS_CONF)}` : ''; }
   resumoAtual = resumoEscala(V);
   if(VISTA==='fluxo') renderMovimento(V);
+  renderAvisosQuadro();
   salvar(semCarimbo);
   registrarHist(!!semCarimbo && !HIST.aplicando);
   renderHistFiltros(); const ch = $('cardHist'); if(ch && !ehRH()) ch.style.display = 'none';
@@ -5323,10 +5464,18 @@ let tToast;
 function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(tToast); tToast=setTimeout(()=>el.classList.remove('on'),2600); }
 
 /* ================= Eventos ================= */
+// grava na hora o que estava esperando para ser salvo (antes de trocar a escala aberta): sem isso, trocar de loja/mês
+// logo depois de alterar cancelava a cópia neste navegador e mandava ao banco a escala nova no lugar da alterada
+function salvarPendente(){
+  if(!S || SOMENTE_LEITURA) return;
+  if(tSalvar){ clearTimeout(tSalvar); tSalvar = null; storeSet(chave(S.loja,S.mes), JSON.stringify(S)); storeSet('xambre.escala5x2.ultimaEquipe.'+S.loja, JSON.stringify(S.equipe)); }
+  if(typeof salvarEscalaBancoJa==='function') salvarEscalaBancoJa();
+}
 function trocarLojaMes(loja, mes){
+  salvarPendente();
   const mudouMes = !S || S.mes!==mes;
   Object.keys(VIZ).forEach(k=>delete VIZ[k]); Object.keys(VIZ_BUSCA).forEach(k=>delete VIZ_BUSCA[k]);
-  S = carregar(loja, mes); diaSel = 1; renderConfig(); renderEquipe(); render(true);
+  S = carregar(loja, mes); diaSel = 1; aplicarQuadroAuto(); renderConfig(); renderEquipe(); render(true);
   if(mudouMes){ renderLegenda(); renderRegrasDinamicas(); }
   abrirDoBanco(loja, mes); if(mudouMes) assinarVG();
   if(typeof carregarFluxo==='function') carregarFluxo(loja, mes);
@@ -5380,7 +5529,7 @@ $('fBase').addEventListener('change', async e=>{
     const loja = LOJAS.includes(S.loja) ? S.loja : LOJAS[0];
     const salvo = storeGet(chave(loja, S.mes));
     S = salvo ? carregar(loja, S.mes) : novoEstado(loja, S.mes);
-    if(salvo){ sincronizar(); }
+    if(salvo){ aplicarQuadroAuto(); }
     renderConfig(); renderBaseStatus(); renderEquipe(); render();
     const tot = Object.values(HC.meses[Object.keys(HC.meses).sort().slice(-1)[0]]).reduce((a,d)=>a+d.equipe.length,0);
     toast(`Base carregada: ${LOJAS.length} lojas${noPortal?' · salva no portal':(ok?' · salva neste navegador':'')}`);
