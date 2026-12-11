@@ -1710,7 +1710,7 @@ function diffQuadro(){
   const novos = hc.equipe.filter(q=>!S.equipe.some(p=>mesmaPessoa(p.nome,q.nome)));
   const afast = (hc.afastados||[]).map(a=>a.nome).concat((hc.ferias||[]).map(f=>f.nome));
   // quem já teve a saída marcada não aparece de novo (quem ficou sem data volta a aparecer quando o quadro trouxer a data)
-  const saidas = naEscala.filter(p=>!hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome))
+  const saidas = naEscala.filter(p=>p.quadro && p.nome && !hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome))
     && !p.saida && !(p.saidaSemData && !((saidaDaLoja(p, hc)||{}).ini)));
   const mudancas = [];
   for(const p of S.equipe){ const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q) continue;
@@ -2046,6 +2046,15 @@ async function abrirDoBanco(loja, mes, inicial){
     // mudanças do quadro entram sozinhas (só em rascunho/devolvida, para quem pode editar)
     if(S.loja===loja && S.mes===mes && aplicarQuadroAuto()){ renderEquipe(); render(); renderNotif(); }
   }catch(e){ console.error(e); }
+}
+// escala travada (enviada/aprovada/publicada) com gente do quadro entrando ou saindo: o banco confere e volta para
+// rascunho; ao reabrir, a mudança entra na grade (aplicarQuadroAuto). Uma vez por escala nesta sessão.
+const REABRINDO_QD = {};
+function pedirReaberturaQuadro(loja, mes){
+  const k = loja + '|' + mes; if(REABRINDO_QD[k]) return; REABRINDO_QD[k] = true;
+  api('quadro.reabrir', {loja, mes}).then(j=>{
+    if(j && j.reaberta){ toast('Quadro de colaboradores: a escala voltou para rascunho para a mudança entrar na grade'); if(S.loja===loja && S.mes===mes) abrirDoBanco(loja, mes); }
+  }).catch(e=>{ console.error(e); REABRINDO_QD[k] = false; });
 }
 // escala de outro mês da mesma loja (semanas que atravessam o mês)
 async function buscarMesRemoto(loja, mes){
@@ -2491,7 +2500,7 @@ function alertaQuadro(){
     return {chave:'qa' + pend.map(a=>a.id).join(''), tipo:'informativo', quando:pend[pend.length-1].em, pendente:true,
       titulo:`Quadro de ${MESES[+S.mes.slice(5)-1]} · ${S.loja}: a escala já foi ajustada`,
       texto: it.map(i=>i.nome + ' (' + (i.tipo==='entrada' ? 'entrou' : i.tipo==='saida' ? 'saiu' : 'cargo') + ')').join(', ') + (imp ? ` · ${imp} ponto(s) da escala para conferir: veja o aviso acima da grade` : ' · veja o aviso acima da grade')}; }
-  if(SOU_RH) return null;
+  return null;   // a janela antiga ("para acertar na escala") saiu: a mudança entra sozinha (5.5.1)
   const D = diffQuadro(); if(!D || (!D.novos.length && !D.saidas.length)) return null;
   const avisos = D.hc.equipe.filter(q=>q.aviso && q.aviso.slice(0,7)===S.mes).map(q=>`${q.nome} até ${q.aviso.slice(8,10)}/${q.aviso.slice(5,7)}`);
   return {chave:'qd'+S.loja+S.mes+D.novos.length+D.saidas.length, tipo:'informativo', quando:Date.now(), pendente:true, sync:true,
@@ -4318,22 +4327,35 @@ function salvarRegras(){
 // rascunho/devolvida (enviada, aprovada ou publicada não muda sozinha: continua o aviso para acertar). Cada aplicação
 // vira um aviso acima da grade com o que mudou, o que isso estraga nos dias (abertura, fechamento, domingo, responsável…)
 // e um botão para refazer a escala só daquela data em diante.
-function escalaEditavelAgora(){
+// quem abriu pode montar escala (gerente da loja ou RH com nível total; não supervisor, consulta ou "Ver como")
+function papelEditaEscala(){
   if(typeof SOMENTE_LEITURA!=='undefined' && SOMENTE_LEITURA) return false;
   if(typeof SOU_SUP!=='undefined' && SOU_SUP) return false;
   if(window.__SO_CONSULTA) return false;
+  if(typeof VER_COMO!=='undefined' && VER_COMO) return false;
+  return true;
+}
+// situação DESTA escala no portal ('' = ainda não chegou); no protótipo (sem banco) é sempre rascunho
+function situacaoDaEscala(){
+  if(typeof SITUACAO==='undefined' || typeof API_URL==='undefined' || !API_URL) return 'rascunho';
+  return SITUACAO && SITUACAO._k === S.loja + '|' + S.mes ? SITUACAO.status : '';
+}
+function escalaEditavelAgora(){
+  if(!papelEditaEscala()) return false;
+  const st = situacaoDaEscala();
+  if(!st || ['carregando','enviada','aprovada','publicada'].includes(st)) return false;
   if(typeof bloqueioEdicao==='function' && bloqueioEdicao()) return false;
-  if(typeof SITUACAO!=='undefined' && typeof API_URL!=='undefined' && API_URL){
-    if(!SITUACAO || SITUACAO._k !== S.loja + '|' + S.mes) return false;              // situação desta escala ainda não chegou
-    if(['carregando','enviada','aprovada','publicada'].includes(SITUACAO.status)) return false;
-  }
   return true;
 }
 const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 function aplicarQuadroAuto(){
   if(!HC || !S || !S.loja || !S.mes) return null;
   const D = diffQuadro(); if(!D) return null;
-  if(!(D.novos.length || D.saidas.length || D.mudancas.some(m=>m.campo==='cargo')) || !escalaEditavelAgora()) return null;
+  if(!(D.novos.length || D.saidas.length || D.mudancas.some(m=>m.campo==='cargo'))) return null;
+  if(!escalaEditavelAgora()){
+    if(papelEditaEscala() && ['enviada','aprovada','publicada'].includes(situacaoDaEscala()) && (D.novos.length || D.saidas.length) && typeof pedirReaberturaQuadro==='function') pedirReaberturaQuadro(S.loja, S.mes);
+    return null;
+  }
   const tx = t => String(t).replace(/<[^>]+>/g, ''), ehDia = t => /^Dia \d+/.test(t);
   const antes = new Set(validar().alertas.map(a=>tx(a.txt)));
   const nomesNovos = D.novos.map(q=>q.nome), idsSaida = D.saidas.map(p=>p.id), cargos = D.mudancas.filter(m=>m.campo==='cargo').map(m=>({nome:m.p.nome, de:m.de, para:m.para}));
@@ -4808,7 +4830,7 @@ function renderSync(){
   const ms = D.mudancas.filter(m=>m.campo==='sexo');
   ms.forEach(m=>{ m.p.sexo = m.para; m.p.sexoNome = false; });   // sexo da base aplicado direto, sem aparecer na tela
   box.innerHTML = itens.length
-    ? `<div class="sync"><span>!</span><span class="t">${itens.join('<br>')}</span><button class="btn peq" id="btnSync">Atualizar pelo quadro</button></div>`
+    ? `<div class="sync"><span>!</span><span class="t">${itens.join('<br>')}<br><small>${papelEditaEscala() ? 'Entrando na escala sozinho (a escala enviada/publicada volta para rascunho)…' : 'Entra sozinho na escala quando o gerente ou o RH abrir.'}</small></span></div>`
     : `<div class="sync ok"><span>✓</span><span class="t">Equipe igual ao quadro: ${hc.equipe.length} colaborador(es)${hc.vagas?` · <b>${hc.vagas} vaga(s) em aberto</b>`:''}.</span></div>`;
 }
 function renderEquipe(){
