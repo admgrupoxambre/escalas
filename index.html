@@ -155,6 +155,7 @@ table.eq input,table.eq select{height:32px;border:1px solid var(--gx-border);bor
 .c-AF{background:#ececec;color:#6b6b6b;box-shadow:inset 0 0 0 1px #c9c9c9}
 .c-HE{background:#FFF0E8;color:#9A3A0A;box-shadow:inset 0 0 0 2px #FF641C}
 .c-FQ{background:repeating-linear-gradient(135deg,#F3F4F6 0,#F3F4F6 4px,#E4E7EC 4px,#E4E7EC 6px);color:#98A2B3}
+.c-SF{background:repeating-linear-gradient(135deg,#F3F4F6 0,#F3F4F6 4px,#E4E7EC 4px,#E4E7EC 6px);color:#667085}
 .c-LIMPAR{background:#fff;color:#6b6b6b;box-shadow:inset 0 0 0 1px #d9d9d9}
 
 /* Grade */
@@ -199,7 +200,7 @@ td.nome-cel .cg{display:block;font-size:10px;color:var(--gx-muted);font-weight:5
 .raio-bt svg{width:13px;height:13px;fill:#151820}.raio-bt:hover{filter:brightness(1.06)}.raio-bt:focus-visible{outline:2px solid #151820;outline-offset:2px}
 @media print{.raio-bt{display:none}}
 /* 5.7.1: dia de shopping fechado bloqueado na grade */
-table.grade td.cel.fech{cursor:not-allowed;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.16) 0 3px,transparent 3px 7px)}
+table.grade td.cel.fech{cursor:not-allowed}
 @media print{table.grade td.cel.fech{background-image:none}}
 /* 5.7.0: Ajustar um período (raio por período) */
 .per-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 8px;padding:8px 12px;border:1px solid var(--gx-border);border-radius:12px;background:var(--gx-surface-2, transparent)}
@@ -1516,7 +1517,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
         <li>Domingo: <b>mulheres</b> folgam um domingo sim e outro não; <b>homens</b> folgam pelo menos 1 domingo a cada 3 semanas.</li>
         <li>Domingos: usar apenas <b>DOM</b> ou <b>FO</b>, com no mínimo <b>50% da equipe</b> trabalhando.</li>
         <li>Abertura: o ideal são <b>3 pessoas</b> e <b>nunca menos de 2</b>. Fechamento: <b>no mínimo 3</b>.</li>
-        <li id="regraFechados"><b>25/12 e 01/01</b>: shopping fechado em todos os anos. Todo mundo fica de folga, e essa folga conta como a folga da semana.</li>
+        <li id="regraFechados"><b>25/12 e 01/01</b>: shopping fechado em todos os anos. A grade fica anulada (cinza e bloqueada) para todos; nas contas o dia vale como a folga da semana.</li>
         <li><b>Sábado ninguém folga</b>: a sugestão não coloca folga, dayoff ou compensação no sábado.</li>
         <li>Sempre um <b>responsável</b> (habilitado para abertura e fechamento: gerente, subgerente, assistente, auxiliar ou trainee) na abertura, no fechamento e no salão durante os almoços.</li>
         <li>Segunda-feira o <b>gerente</b> trabalha no turno da manhã (abertura).</li>
@@ -1710,6 +1711,7 @@ const CODIGOS = [
   {c:'FER', cls:'c-FER', rot:'FÉR', desc:'Férias', tipo:'neutro'},
   {c:'AF',  cls:'c-AF',  rot:'AF',  desc:'Afastado / atestado', tipo:'neutro'},
   {c:'FQ',  cls:'c-FQ',  rot:'—',   desc:'Fora do quadro (antes da admissão ou depois do desligamento)', tipo:'neutro'},
+  {c:'SF',  cls:'c-SF',  rot:'—',   desc:'Shopping fechado (dia anulado, bloqueado)', tipo:'folga'},   // 5.7.1: posto sozinho no dia fechado; nas contas vale como a folga da semana (igual a FO)
   {c:'HEA', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Abertura', tipo:'he'},
   {c:'HEI', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Intermediário', tipo:'he'},
   {c:'HEF', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Fechamento', tipo:'he'},
@@ -1724,7 +1726,7 @@ const isFora = c => isFolga(c) || isNeutro(c);
 const isHE = c => !!COD[c] && COD[c].tipo==='he';
 const TURNO_DE = {ABE:'ABE', INT:'INT', FEC:'FEC', DOM:'DOM', HEA:'ABE', HEI:'INT', HEF:'FEC', HED:'DOM'};
 const naLoja = c => isTrab(c) || isHE(c);
-const folgaContada = c => c==='FO' || c==='EF' || isHE(c);
+const folgaContada = c => c==='FO' || c==='EF' || c==='SF' || isHE(c);
 let turnoHE = 'A';
 const DIAS_SEM = ['dom','seg','ter','qua','qui','sex','sáb'];
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -3207,7 +3209,7 @@ function renderCfg(){
         || '<tr><td colspan="3" class="nuvem">Nenhuma troca: vale a 6x1 em todos os dias.</td></tr>'}</tbody></table></div>
       <div class="linha" style="margin-top:12px"><button class="btn" type="button" data-rgnovo>Nova troca de tipo de escala</button></div>`;
   } else if(CFG_ABA==='fechados'){
-    c.innerHTML = `<h3>Dias de shopping fechado</h3><div class="dica" style="margin:0 0 10px">Todos os anos. Todo mundo fica de folga nesses dias e a folga conta como a da semana. Aparece também em "Regras e códigos".</div>
+    c.innerHTML = `<h3>Dias de shopping fechado</h3><div class="dica" style="margin:0 0 10px">Todos os anos. Nesses dias a grade fica anulada (cinza e bloqueada) para todos; nas contas o dia vale como a folga da semana. Aparece também em "Regras e códigos".</div>
       <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Dia (DD/MM)</th><th>Nome</th><th></th></tr></thead><tbody>${
         P.fechados.map((f,i)=>`<tr><td><input data-fc="${i}" data-k="dm" value="${esc(f.dm.slice(3)+'/'+f.dm.slice(0,2))}" placeholder="25/12" maxlength="5" style="width:90px"></td><td><input data-fc="${i}" data-k="nome" value="${esc(f.nome)}" maxlength="60"></td><td style="text-align:right"><button class="btn peq fant" type="button" data-fcdel="${i}">Remover</button></td></tr>`).join('')
         || '<tr><td colspan="3" class="nuvem">Nenhum dia.</td></tr>'}</tbody></table></div>
@@ -3683,8 +3685,8 @@ function renderPedidos(){
   }</tbody></table>` : '<div class="vazio" style="margin-top:12px">Nenhum pedido. Ex.: "Maria Clara folga dia 3", "João abertura 5 a 9", "Ana dayoff 18", "Pedro hora extra fechamento dia 12".</div>';
 }
 function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDoMes()[d-1]; return x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : tipo); }
-// devolve os dias que ficaram de fora por serem de shopping fechado (bloqueados: todos já ficam de folga), ou null se nada entrou
-const txtFechado = ds => `dia(s) ${ds.join(', ')}: shopping fechado (dia bloqueado, todos já ficam de folga)`;
+// devolve os dias que ficaram de fora por serem de shopping fechado (bloqueados e anulados na grade), ou null se nada entrou
+const txtFechado = ds => `dia(s) ${ds.join(', ')}: shopping fechado (dia bloqueado, anulado na grade)`;
 function addPedido(pid, tipo, dias, obs){
   const fech = dias.filter(d=>diaFechado(d)); dias = dias.filter(d=>!diaFechado(d));   // 5.7.1
   if(!dias.length) return null;
@@ -4063,7 +4065,7 @@ function validar(){
   for(const p of S.equipe){
     const prob = []; let vazios = 0; const cont = {FO:0,FF:0,DAY:0,CO:0,HE:0}; let horasMes = 0, horasHE = 0;
     const diasP = dias.map(x=>XP(p,x));
-    for(const x of diasP){ const c = g(p.id,x.d); if(!c) vazios++; if(cont[c]!=null) cont[c]++; if(c==='EF') cont.FO++; if(isHE(c)){ cont.HE++; horasHE += horas(TURNO_DE[c],x); } horasMes += horas(c,x); }
+    for(const x of diasP){ const c = g(p.id,x.d); if(!c) vazios++; if(cont[c]!=null) cont[c]++; if(c==='EF' || c==='SF') cont.FO++; if(isHE(c)){ cont.HE++; horasHE += horas(TURNO_DE[c],x); } horasMes += horas(c,x); }
     if(confianca(p)){ horasMes = 0; horasHE = 0; }
     const J = confianca(p) ? {sems:[], probs:[]} : jornadaPessoa(p, diasP);
     for(const w of J.sems){ w.probs.forEach(t=>prob.push(`semana ${w.rot}: ${t}`)); w.avisos.forEach(t=>alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · semana ${w.rot}: ${esc(t)}`})); }
@@ -4103,7 +4105,7 @@ function validar(){
       else prob.push(`${cont.FO} folgas no mês (precisa ${req}: ${explicaFolgas(diasP)})${cont.HE?` · ${cont.HE} folga(s) trabalhada(s) como HE não contam como descanso`:''}`);
     }
     // 5.7.1: a folga forçada pelo shopping fechado (fora do domingo) não é "folga a mais": não gera aviso
-    const fechFO = diasP.filter(x=>x.fechado && x.dow!==0 && g(p.id,x.d)==='FO').length;
+    const fechFO = diasP.filter(x=>x.fechado && x.dow!==0 && g(p.id,x.d)==='SF').length;
     if(!confianca(p) && !vazios && !temNeutro && !tem6 && foHE - fechFO > req) alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · ${foHE} folgas no mês, ${foHE-req} acima da meta de ${req} (normalmente domingo obrigatório ou feriado com shopping fechado na virada do mês)`});
     let status = prob.length ? 'AJUSTAR' : (vazios ? 'INCOMPLETA' : 'OK');
     if(confianca(p)) status = 'NA';   // gerente: sem contagem de folgas nem validação 5x2
@@ -4206,7 +4208,7 @@ function mesDelta(mes, k){ let [y,m] = mes.split('-').map(Number); m += k; while
 // domingos do mês anterior entram na conta). Até dezembro/2026 vale a regra antiga, sem mudança.
 const DOM_REGRA_NOVA = '2027-01';
 const regraDomNova = () => !!(S && S.mes && S.mes >= DOM_REGRA_NOVA);
-const folgaDom = c => c==='FO' || c==='EF' || c==='FF' || c==='DAY' || c==='CO';
+const folgaDom = c => c==='FO' || c==='EF' || c==='SF' || c==='FF' || c==='DAY' || c==='CO';
 // códigos dos domingos do mês anterior da pessoa (do mais antigo ao mais recente); vazio se não houver escala
 function domsAnteriores(p){
   if(!regraDomNova()) return [];
@@ -4242,7 +4244,7 @@ function diasEstendidos(p, dias){
   const eA = estadoVizinho(S.loja, mesDelta(S.mes,-1)), eP = estadoVizinho(S.loja, mesDelta(S.mes,1));
   const idA = idNoVizinho(eA,p), idP = idNoVizinho(eP,p);
   // 5.7.1: no mês vizinho, dia de shopping fechado também conta como folga (escala antiga pode ter outro código)
-  const cod = (e,id,x) => { const c = id && e.grade && e.grade[id] ? (e.grade[id][x.d]||null) : null; return c && x.fechado && !isNeutro(c) ? 'FO' : c; };
+  const cod = (e,id,x) => { const c = id && e.grade && e.grade[id] ? (e.grade[id][x.d]||null) : null; return c && x.fechado && !isNeutro(c) ? 'SF' : c; };
   for(let i=14;i>=1;i--){ const x = XP(p, infoDia(isoMais(pri.iso,-i))); out.push({x, c:cod(eA,idA,x), fora:'ant', semEscala:!idA}); }
   for(const x of dias) out.push({x, c:g(p.id,x.d)||null, fora:null});
   for(let i=1;i<=6-ult.dow;i++){ const x = XP(p, infoDia(isoMais(ult.iso,i))); out.push({x, c:cod(eP,idP,x), fora:'prox', semEscala:!idP}); }
@@ -4263,8 +4265,8 @@ function jornadaPessoa(p, dias){
     w.vazios = its.filter(it=>!it.fora && !it.c).length;
     w.hNorm = its.reduce((a,it)=>a+(isTrab(it.c) ? horas(it.c,it.x) : 0),0);
     w.hHE = its.reduce((a,it)=>a+(isHE(it.c) ? horas(TURNO_DE[it.c],it.x) : 0),0);
-    w.fo = its.filter(it=>it.c==='FO' || it.c==='EF').length;   // EF (Folga Escala Flexível) conta como FO
-    w.foFech = its.filter(it=>it.c==='FO' && it.x.fechado && it.x.dow!==0).length;   // 5.7.1: folga forçada pelo shopping fechado não é folga a mais
+    w.fo = its.filter(it=>it.c==='FO' || it.c==='EF' || it.c==='SF').length;   // EF (Folga Escala Flexível) conta como FO
+    w.foFech = its.filter(it=>it.c==='SF' && it.x.fechado && it.x.dow!==0).length;   // 5.7.1: folga forçada pelo shopping fechado não é folga a mais
     w.he = its.filter(it=>isHE(it.c));
     w.desc = its.filter(it=>isDescanso(it.c)).length;
     w.ff = its.filter(it=>it.c==='FF').length; w.co = its.filter(it=>it.c==='CO').length; w.day = its.filter(it=>it.c==='DAY').length;
@@ -4330,7 +4332,7 @@ function semResponsavel(x, A){
 let DIAG_ACOES = [];
 function contaDia(x){
   const c = {ABE:[],INT:[],FEC:[],DOM:[], off:[], lid:{ABE:[],INT:[],FEC:[],DOM:[]}};
-  for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(v==='FO' || v==='EF') c.off.push(p); }
+  for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(v==='FO' || v==='EF' || v==='SF') c.off.push(p); }
   return c;
 }
 function seqOkMes(p){ let run = 0; for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } else run = 0; } return true; }
@@ -4782,8 +4784,8 @@ function travarFechados(){
     const temEscala = dias.some(x=>!x.fechado && g(p.id,x.d) && !isNeutro(g(p.id,x.d)));
     for(const x of fech){
       const c = g(p.id, x.d);
-      if(c==='FO' || isNeutro(c) || (!c && !temEscala)) continue;   // férias/afastamento/fora do período ficam como estão
-      setAuto(p.id, x.d, 'FO'); n++;
+      if(c==='SF' || isNeutro(c) || (!c && !temEscala)) continue;   // férias/afastamento/fora do período ficam como estão
+      setAuto(p.id, x.d, 'SF'); n++;
     }
   }
   return n;
@@ -4796,7 +4798,7 @@ function gerar(){
   for(const [id,ds] of Object.entries(S.auto)) for(const d of Object.keys(ds)) if(ds[d]){ if(S.grade[id] && S.grade[id][d]===ds[d]) delete S.grade[id][d]; }
   S.auto = {};
   for(const pd of (S.pedidos||[])) if(pd.tipo!=='TRAB') pd.dias.forEach(d=>setG(pd.pid,d,codPedido(pd.tipo,d)));
-  for(const x of diasDoMes()) if(x.fechado) S.equipe.forEach(p=>{ if(!isNeutro(g(p.id,x.d))) setAuto(p.id,x.d,'FO'); });
+  for(const x of diasDoMes()) if(x.fechado) S.equipe.forEach(p=>{ if(!isNeutro(g(p.id,x.d))) setAuto(p.id,x.d,'SF'); });
   const dias = diasDoMes(), ws = semanas(dias), doms = dias.filter(x=>x.dow===0).map(x=>x.d), P = S.p;
   const offCount = {}, liderOff = {}, chaveOff = {}, gFolga = {};
   // fluxo relativo de cada dia (0 = dia mais vazio, 1 = mais cheio), já com as datas fortes
@@ -4804,7 +4806,7 @@ function gerar(){
   dias.forEach(x=>{ offCount[x.d]=0; liderOff[x.d]=0; chaveOff[x.d]=0; });
   S.equipe.forEach(p=>dias.forEach(x=>{ if(isFora(g(p.id,x.d))){ offCount[x.d]++; if(ehLider(p)) liderOff[x.d]++; if(CHAVE.includes(p.cargo)) chaveOff[x.d]++; } }));
   const ordem = [...S.equipe].sort((a,b)=> (ehLider(b)-ehLider(a)));
-  const folgaGer = c => c==='FO' || c==='EF' || (heEhDescansoNoGerador() && isHE(c));   // EF (lançada à mão) já é a folga da semana
+  const folgaGer = c => c==='FO' || c==='EF' || c==='SF' || (heEhDescansoNoGerador() && isHE(c));   // EF (lançada à mão) já é a folga da semana
   const descGer = c => isFora(c) || (heEhDescansoNoGerador() && isHE(c));
   const ultimaFolga = (p,d) => { for(let k=d-1;k>=1;k--){ const c = g(p.id,k); if(descGer(c)) return k; } return 0; };
   dias.forEach(x=>{ gFolga[x.d] = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))).length; });
@@ -5270,7 +5272,7 @@ function renderRegrasDinamicas(){
     + `Feriado com o shopping aberto funciona como domingo: quem trabalha faz INT (intermediário), no horário do domingo${fm.length ? ` (neste mês: <b>${esc(fm.join(', '))}</b>)` : ''}.`;
   const ds = PAINEL.fechados.map(x=>x.dm.slice(3) + '/' + x.dm.slice(0,2));
   f.style.display = ds.length ? '' : 'none';
-  f.innerHTML = `<b>${esc(ds.length > 1 ? ds.slice(0,-1).join(', ') + ' e ' + ds[ds.length-1] : ds[0] || '')}</b>: shopping fechado em todos os anos. Todo mundo fica de folga, e essa folga conta como a folga da semana.`;
+  f.innerHTML = `<b>${esc(ds.length > 1 ? ds.slice(0,-1).join(', ') + ' e ' + ds[ds.length-1] : ds[0] || '')}</b>: shopping fechado em todos os anos. A grade fica anulada (cinza e bloqueada) para todos; nas contas o dia vale como a folga da semana.`;
 }
 function renderLegenda(){
   // com "Mostrar horários" desligado na engrenagem, a legenda fica só com os códigos (pedido do RH, 27/11/2026)
@@ -5477,8 +5479,8 @@ function renderCorpo(semCarimbo){
       : podeRaio && dias.some(x=>!g(p.id,x.d)) ? `<button type="button" class="raio-bt" data-raio="${p.id}" title="Gerar a escala só de ${esc(p.nome||'Sem nome')} (os outros não mudam)" aria-label="Gerar a escala só de ${esc(p.nome||'Sem nome')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>` : '';
     h += `<tr><td class="fixo nome-cel" title="${esc(p.nome)}${confianca(p)?' · '+esc(OBS_CONF):''}">${raio}${esc(p.nome||'Sem nome')}<span class="cg">${MG.semCargo && p.cargo ? esc(p.cargo)+' · ' : ''}${confianca(p) ? '<span class="selo-conf">Cargo de confiança</span>' : esc(sub)}</span></td>${MG.semCargo ? '' : `<td class="fixo2">${esc(p.cargo)}</td>`}`;
     for(const x of dias){
-      const c = g(p.id,x.d), k = COD[c], hr = confianca(p) ? '' : horarioGrade(c,x), pdx = pedDia[p.id] && pedDia[p.id][x.d];
-      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''} ${perCls(x.d)} ${x.fechado?'fech':''}"${x.fechado?` aria-disabled="true" data-fech="${esc(x.fechado)}"`:''} data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}${x.fechado?' · '+esc(x.fechado)+': shopping fechado, dia bloqueado (folga para todos)':''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
+      const c = x.fechado ? 'SF' : g(p.id,x.d), k = COD[c], hr = confianca(p) ? '' : horarioGrade(c,x), pdx = pedDia[p.id] && pedDia[p.id][x.d];   // dia fechado: célula anulada para todos
+      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''} ${perCls(x.d)} ${x.fechado?'fech':''}"${x.fechado?` aria-disabled="true" data-fech="${esc(x.fechado)}"`:''} data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}${x.fechado?' · '+esc(x.fechado)+': shopping fechado, dia bloqueado (anulado na grade)':''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
     }
     const st = r.status==='OK'?'ok':(r.status==='AJUSTAR'?'er':'inc');
     const foT = r.cont.FO;
@@ -5640,7 +5642,7 @@ function baixarHist(){
 }
 
 /* ================= Print da escala (imagem) ================= */
-const COR_COD = {ABE:['#FFF0E8','#7A2E08'], INT:['#FFD3BC','#6A2806'], FEC:['#FFAE85','#3D1603'], DOM:['#D0D5DD','#151820'], EF:['#0F5C52','#FFFFFF'], FO:['#151820','#FFFFFF'], FF:['#FF641C','#151820'], DAY:['#FFE2B8','#151820'], CO:['#667085','#FFFFFF'], FER:['#FFFFFF','#3D3D3D'], AF:['#ECECEC','#6B6B6B'], FQ:['#F3F4F6','#98A2B3'], HEA:['#FFF0E8','#9A3A0A'], HEI:['#FFF0E8','#9A3A0A'], HEF:['#FFF0E8','#9A3A0A'], HED:['#FFF0E8','#9A3A0A']};
+const COR_COD = {ABE:['#FFF0E8','#7A2E08'], INT:['#FFD3BC','#6A2806'], FEC:['#FFAE85','#3D1603'], DOM:['#D0D5DD','#151820'], EF:['#0F5C52','#FFFFFF'], FO:['#151820','#FFFFFF'], FF:['#FF641C','#151820'], DAY:['#FFE2B8','#151820'], CO:['#667085','#FFFFFF'], FER:['#FFFFFF','#3D3D3D'], AF:['#ECECEC','#6B6B6B'], FQ:['#F3F4F6','#98A2B3'], SF:['#E4E7EC','#667085'], HEA:['#FFF0E8','#9A3A0A'], HEI:['#FFF0E8','#9A3A0A'], HEF:['#FFF0E8','#9A3A0A'], HED:['#FFF0E8','#9A3A0A']};
 async function imagemEscala(){
   if(!S.equipe.length){ toast('Adicione a equipe primeiro'); return null; }
   const dias = diasDoMes(), [y,m] = S.mes.split('-').map(Number);
@@ -5679,7 +5681,7 @@ async function imagemEscala(){
     c.fillStyle = '#151820'; c.font = F(600,12.5); c.fillText(corta((p.nome||'Sem nome') + (cf?' *':''), wN-16), x0+10, yy+21);
     c.fillStyle = '#667085'; c.font = F(500,11.5); c.fillText(corta(p.cargo||'', wC-12), x0+wN+8, yy+21);
     dias.forEach((x,i)=>{
-      const xx = xd + i*wD, cod = g(p.id,x.d), k = COD[cod];
+      const xx = xd + i*wD, cod = x.fechado ? 'SF' : g(p.id,x.d), k = COD[cod];
       if(x.dow===0 && !k){ c.fillStyle = '#F2F4F7'; c.fillRect(xx, yy, wD, hR); }
       if(!k) return;
       const [bg,fg] = COR_COD[cod] || ['#FFFFFF','#151820'];
@@ -6061,7 +6063,7 @@ function pintar(td){
   if(travada()){ pintando = false; return; }
   const id = td.dataset.id, d = +td.dataset.d;
   const fx = diaFechado(d);
-  if(fx){ if(!AVISO_FECHADO){ AVISO_FECHADO = true; setTimeout(()=>{ AVISO_FECHADO = false; }, 1500); toast(`Dia ${d}: shopping fechado (${fx.fechado}). Dia bloqueado: todos ficam de folga.`); } return; }
+  if(fx){ if(!AVISO_FECHADO){ AVISO_FECHADO = true; setTimeout(()=>{ AVISO_FECHADO = false; }, 1500); toast(`Dia ${d}: shopping fechado (${fx.fechado}). Dia bloqueado: fica anulado na grade para todos.`); } return; }
   let cod = pincel;
   if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : 'HE'+turnoHE); }
   if(g(id,d)===cod) return;
