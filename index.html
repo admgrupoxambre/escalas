@@ -1663,7 +1663,9 @@ const PAINEL_PADRAO = {
   // feriados com horário de domingo (o shopping abre): no dia, quem trabalha faz DOM, como num domingo
   feriados: FERIADOS_PADRAO.map(f=>Object.assign({}, f)),
   cidades: {},   // loja → 'Cidade/UF' (o que não estiver aqui usa CIDADE_LOJA_PADRAO)
-  tema: {paleta:'laranja', modo:''}
+  tema: {paleta:'laranja', modo:''},
+  // 5.8.0: códigos da grade (engrenagem > Códigos da grade). off: códigos do sistema desligados; extras: criados pelo RH
+  codigos: {off:['DAY'], extras:[]}
 };
 const CHAVE_PAINEL = 'xambre.escala5x2.painel';
 const clonar = o => JSON.parse(JSON.stringify(o));
@@ -1686,6 +1688,7 @@ function normalizarPainel(p){
     .map(f=>({quando:f.quando, nome:String(f.nome||'').trim().slice(0,60) || 'Feriado', onde:String(f.onde).trim()}));
   r.cidades = r.cidades && typeof r.cidades==='object' && !Array.isArray(r.cidades) ? r.cidades : {};
   r.tema = Object.assign({paleta:'laranja', modo:''}, r.tema || {});
+  r.codigos = normalizarCodigos(r.codigos);
   return r;
 }
 function regDoDia(iso){ let r = '6x1'; for(const x of PAINEL.regimes) if(x.desde <= iso) r = x.regime; return r; }
@@ -1704,20 +1707,66 @@ const CODIGOS = [
   {c:'FEC', cls:'c-FEC', rot:'FEC', desc:'Fechamento', tipo:'trab'},
   {c:'DOM', cls:'c-DOM', rot:'DOM', desc:'Domingo', tipo:'trab'},
   {c:'FO',  cls:'c-FO',  rot:'FO',  desc:'Folga', tipo:'folga'},
-  {c:'EF',  cls:'c-EF',  rot:'EF',  desc:'Folga Escala Flexível', tipo:'folga'},   // 5.7.1: lançada à mão; conta como a folga da semana (igual a FO)
+  {c:'EF',  cls:'c-EF',  rot:'EF',  desc:'Folga Escala Flexível', tipo:'folga', comoFO:true},   // 5.7.1: lançada à mão; conta como a folga da semana (igual a FO)
   {c:'FF',  cls:'c-FF',  rot:'FF',  desc:'Folga feriado', tipo:'folga'},
   {c:'DAY', cls:'c-DAY', rot:'🎉',  desc:'Folga aniversário (Dayoff)', tipo:'folga'},
   {c:'CO',  cls:'c-CO',  rot:'CO',  desc:'Compensação banco de horas', tipo:'folga'},
   {c:'FER', cls:'c-FER', rot:'FÉR', desc:'Férias', tipo:'neutro'},
   {c:'AF',  cls:'c-AF',  rot:'AF',  desc:'Afastado / atestado', tipo:'neutro'},
   {c:'FQ',  cls:'c-FQ',  rot:'—',   desc:'Fora do quadro (antes da admissão ou depois do desligamento)', tipo:'neutro'},
-  {c:'SF',  cls:'c-SF',  rot:'—',   desc:'Shopping fechado (dia anulado, bloqueado)', tipo:'folga'},   // 5.7.1: posto sozinho no dia fechado; nas contas vale como a folga da semana (igual a FO)
+  {c:'SF',  cls:'c-SF',  rot:'—',   desc:'Shopping fechado (dia anulado, bloqueado)', tipo:'folga', comoFO:true},   // 5.7.1: posto sozinho no dia fechado; nas contas vale como a folga da semana (igual a FO)
   {c:'HEA', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Abertura', tipo:'he'},
   {c:'HEI', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Intermediário', tipo:'he'},
   {c:'HEF', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Fechamento', tipo:'he'},
   {c:'HED', cls:'c-HE',  rot:'HE',  desc:'Hora extra na folga · Domingo', tipo:'he'},
 ];
 const COD = Object.fromEntries(CODIGOS.map(x=>[x.c,x]));
+/* ---- 5.8.0: códigos da grade configuráveis pelo RH (engrenagem > Códigos da grade) ----
+   Fixos: o gerador e o quadro usam (ABE, INT, FEC, DOM, FO, FER, AF); automáticos: FQ e SF. Os demais ligam/desligam.
+   Código desligado some da barra, dos pedidos e da legenda, mas o que já está lançado na grade continua valendo. */
+const COD_FIXOS = ['ABE','INT','FEC','DOM','FO','FER','AF'], COD_LIGAVEIS = ['EF','FF','DAY','CO','HE'];
+const COD_RESERVADOS = ['ABE','INT','FEC','DOM','FO','EF','FF','DAY','CO','FER','AF','FQ','SF','HE','HEA','HEI','HEF','HED','TRAB'];
+const REGRAS_COD = {
+  folga: 'Folga da semana (conta igual a FO)',
+  folgaExtra: 'Folga extra (descanso que não conta como a folga da semana, como FF e CO)',
+  trab: 'Trabalho sem horário fixo (conta a jornada diária do contrato)',
+  neutro: 'Ausência (a semana não é cobrada, como férias e afastamento)'
+};
+const SIGLA_OK = c => /^[A-Z][A-Z0-9]{0,3}$/.test(String(c||'')) && !COD_RESERVADOS.includes(c);
+const COR_OK = c => /^#[0-9A-Fa-f]{6}$/.test(String(c||''));
+function normalizarCodigos(k){
+  k = k && typeof k==='object' ? k : {};
+  const off = (Array.isArray(k.off) ? k.off : ['DAY']).filter(c=>COD_LIGAVEIS.includes(c));
+  const vistos = new Set(), extras = [];
+  (Array.isArray(k.extras) ? k.extras : []).forEach(e=>{
+    if(!e) return; const c = String(e.c||'').trim().toUpperCase(); if(!SIGLA_OK(c) || vistos.has(c)) return; vistos.add(c);
+    extras.push({c, nome: String(e.nome||'').trim().slice(0,40) || c, cor: COR_OK(e.cor) ? String(e.cor).toUpperCase() : '#E4E7EC',
+      regra: REGRAS_COD[e.regra] ? e.regra : 'folgaExtra', principal: !!e.principal, ativo: e.ativo!==false});
+  });
+  return {off, extras};
+}
+const comoFO = c => c==='FO' || !!(COD[c] && COD[c].comoFO);          // vale como a folga da semana
+const semHorario = c => !!(COD[c] && COD[c].semHorario);              // trabalho sem horário fixo (EF antigo e códigos do RH)
+const grupoCod = c => /^HE[AIFD]$/.test(c) ? 'HE' : c;
+function codAtivo(c){
+  if(!c) return true;
+  const k = PAINEL && PAINEL.codigos; if(k && k.off.includes(grupoCod(c))) return false;
+  const x = COD[c]; return !(x && x.extra && x.ativo===false);
+}
+function aplicarCodigosExtras(){
+  for(let i=CODIGOS.length-1; i>=0; i--) if(CODIGOS[i].extra){ delete COD[CODIGOS[i].c]; CODIGOS.splice(i,1); }
+  let css = '';
+  for(const e of PAINEL.codigos.extras){
+    const tipo = e.regra==='trab' ? 'trab' : (e.regra==='neutro' ? 'neutro' : 'folga'), cls = 'c-x-' + e.c;
+    const o = {c:e.c, cls, rot:e.c, desc:e.nome, tipo, extra:true, ativo:e.ativo, cor:e.cor, principal:e.principal, regra:e.regra, comoFO: e.regra==='folga', semHorario: e.regra==='trab'};
+    CODIGOS.push(o); COD[e.c] = o;
+    css += `.${cls}{background:${e.cor};color:${corTexto(e.cor)}}`;
+  }
+  let st = document.getElementById('codExtraCss');
+  if(!st){ st = document.createElement('style'); st.id = 'codExtraCss'; document.head.appendChild(st); }
+  st.textContent = css;
+}
+const corDoCod = c => { const x = COD[c]; return x && x.extra ? [x.cor, corTexto(x.cor)] : null; };
 const isTrab = c => !!COD[c] && COD[c].tipo==='trab';
 const isFolga = c => !!COD[c] && COD[c].tipo==='folga';
 const isNeutro = c => !!COD[c] && COD[c].tipo==='neutro';
@@ -1726,7 +1775,7 @@ const isFora = c => isFolga(c) || isNeutro(c);
 const isHE = c => !!COD[c] && COD[c].tipo==='he';
 const TURNO_DE = {ABE:'ABE', INT:'INT', FEC:'FEC', DOM:'DOM', HEA:'ABE', HEI:'INT', HEF:'FEC', HED:'DOM'};
 const naLoja = c => isTrab(c) || isHE(c);
-const folgaContada = c => c==='FO' || c==='EF' || c==='SF' || isHE(c);
+const folgaContada = c => comoFO(c) || isHE(c);
 let turnoHE = 'A';
 const DIAS_SEM = ['dom','seg','ter','qua','qui','sex','sáb'];
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -3147,7 +3196,7 @@ const TELAS_PERFIL = [
   ['cardDiag','O que não fechou',['GERENTE']], ['cardContest','Contestações',['GERENTE']], ['cardAlertas','Alertas da escala',['GERENTE']],
   ['cardMovimento','Fluxo e vendedores',['GERENTE','SUPERVISOR','OPERACOES']], ['cardVG','Visão geral',['SUPERVISOR','OPERACOES']],
   ['cardCalGer','Folgas dos gerentes',['SUPERVISOR','OPERACOES']], ['cardIntel','Inteligência de Escalas',['SUPERVISOR','OPERACOES']]];
-const ABAS_CFG = [['exibir','Exibição'], ['horarios','Horários'], ['regimes','Tipos de escala'], ['fechados','Shopping fechado'], ['feriados','Feriados'], ['lojas','Lojas e supervisores'], ['tema','Tema'], ['mais','Mais']];
+const ABAS_CFG = [['exibir','Exibição'], ['codigos','Códigos da grade'], ['horarios','Horários'], ['regimes','Tipos de escala'], ['fechados','Shopping fechado'], ['feriados','Feriados'], ['lojas','Lojas e supervisores'], ['tema','Tema'], ['mais','Mais']];
 
 // perfil de quem está vendo agora (inclusive "Ver como" e a prévia do gerente)
 function perfilVisto(){
@@ -3198,6 +3247,8 @@ function renderCfg(){
       <h3>Telas de cada perfil</h3><div class="dica" style="margin:0 0 8px">Desmarque para esconder a tela (e o item do menu) daquele perfil. "Escala do mês" e "Grade da escala" ficam sempre. O "Ver como" mostra o resultado.</div>
       <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Tela</th>${PERFIS_TELA.map(([,n])=>`<th>${n}</th>`).join('')}</tr></thead><tbody>${
         TELAS_PERFIL.map(([id,n,pfs])=>`<tr><td>${esc(n)}</td>${PERFIS_TELA.map(([pf])=>`<td>${pfs.includes(pf) ? `<input type="checkbox" aria-label="${esc(n)} para ${pf}" data-tela="${id}" data-pf="${pf}" ${(ex.telas[pf]||[]).includes(id)?'':'checked'}>` : '<span class="nuvem">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  } else if(CFG_ABA==='codigos'){
+    c.innerHTML = cfgCodigos();
   } else if(CFG_ABA==='horarios'){
     c.innerHTML = `<h3>Padrões de horário</h3><div class="dica" style="margin:0 0 10px">Cada tipo de escala tem um padrão "desde sempre" e pode ter outros que valem a partir de uma data (ex.: um horário de 01 a 15/12 e outro a partir de 16/12). As horas da escala (meta da semana, horas extras) seguem o horário menos o intervalo: confira a Análise da loja depois de mudar.</div>
       ${P.horarios.map((h,i)=>cfgPadrao(h,i)).join('')}
@@ -3261,6 +3312,34 @@ function renderCfg(){
     c.innerHTML = `<h3>Outras configurações</h3><div class="cfg-atalhos">${[['cardRegras','Regras de jornada','horas semanais, dias seguidos, tolerâncias, hora extra, pesos do fluxo'],['qdAuto','Quadro de colaboradores','leitura automática do quadro e mudanças'],['cardAlter','AlterVision','conexão, de-para e diagnóstico'],['cardAcessos','Acessos','usuários, níveis, supervisores e Gerente de Operações'],['cardAvisos','Alertas para as lojas','avisos com ou sem ciência'],['cardHist','Histórico de alterações','quem mudou o quê na escala']].map(([id,n,t])=>`<button type="button" class="cfg-atalho" data-cfgir="${id}"><b>${n}</b><small>${t}</small></button>`).join('')}</div>`;
   }
 }
+/* ---------- Códigos da grade (5.8.0) ---------- */
+const COD_SIS = [['ABE','Turno de trabalho (horário da aba Horários)','gerador'], ['INT','Turno de trabalho (horário da aba Horários)','gerador'], ['FEC','Turno de trabalho (horário da aba Horários)','gerador'],
+  ['DOM','Trabalho no domingo (horário de domingo)','gerador'], ['FO','Folga da semana','gerador'], ['EF','Folga da semana (conta igual a FO)'],
+  ['FF','Folga de feriado (descanso que não conta como a folga da semana)'], ['DAY','Folga de aniversário (descanso que não conta como a folga da semana)'],
+  ['CO','Compensação de banco de horas (descanso que não conta como a folga da semana)'], ['HE','Hora extra trabalhada na folga (conta como a folga da semana)'],
+  ['FER','Férias (vem do quadro; a semana não é cobrada)','quadro'], ['AF','Afastamento ou atestado (vem do quadro; a semana não é cobrada)','quadro']];
+const chipCfgCod = (sigla, cor) => `<span class="chip" style="background:${esc(COR_OK(cor) ? cor : '#E4E7EC')};color:${corTexto(COR_OK(cor) ? cor : '#E4E7EC')}">${esc(sigla || '?')}</span>`;
+function cfgCodigos(){
+  const K = CFG_RASC.codigos, salvos = new Set((PAINEL.codigos.extras||[]).map(e=>e.c));
+  const sis = COD_SIS.map(([c,regra,fixo])=>{ const x = c==='HE' ? {cls:'c-HE', rot:'HE', desc:'Hora extra na folga'} : COD[c];
+    return `<tr><td><span class="chip ${x.cls}">${esc(c==='DAY' ? 'DAY' : x.rot)}</span></td><td>${esc(c==='DAY' ? 'Dayoff (folga aniversário)' : x.desc)}</td><td class="nuvem">${esc(regra)}</td><td>${fixo
+      ? `<span class="nuvem">sempre ligado (${fixo==='quadro' ? 'vem do quadro' : 'o gerador usa'})</span>`
+      : `<label class="cfg-ck" style="margin:0"><input type="checkbox" data-codoff="${c}" ${K.off.includes(c)?'':'checked'}><span>${K.off.includes(c)?'desligado':'ligado'}</span></label>`}</td></tr>`; }).join('');
+  const ext = K.extras.map((e,i)=>{ const novo = !salvos.has(e.c);
+    return `<tr><td data-cxprev="${i}">${chipCfgCod(e.c, e.cor)}</td>
+      <td><input data-cx="${i}" data-k="c" value="${esc(e.c)}" maxlength="4" style="width:70px;text-transform:uppercase" aria-label="Sigla" ${novo ? '' : 'readonly title="A sigla não muda depois de salva (as escalas já gravadas usam essa sigla)"'}></td>
+      <td><input data-cx="${i}" data-k="nome" value="${esc(e.nome)}" maxlength="40" placeholder="Legenda (ex.: Folga Escala Flexível)" aria-label="Nome do código ${esc(e.c)}" style="min-width:200px"></td>
+      <td><input type="color" data-cx="${i}" data-k="cor" value="${esc(COR_OK(e.cor) ? e.cor.toLowerCase() : '#e4e7ec')}" aria-label="Cor do código ${esc(e.c)}" style="width:46px;height:32px;padding:2px"></td>
+      <td><select data-cx="${i}" data-k="regra" aria-label="Regra do código ${esc(e.c)}">${Object.entries(REGRAS_COD).map(([k,t])=>`<option value="${k}" ${k===e.regra?'selected':''}>${esc(t)}</option>`).join('')}</select></td>
+      <td><input type="checkbox" data-cx="${i}" data-k="principal" ${e.principal?'checked':''} aria-label="Na barra principal"></td>
+      <td><input type="checkbox" data-cx="${i}" data-k="ativo" ${e.ativo!==false?'checked':''} aria-label="Ligado"></td>
+      <td style="text-align:right">${novo ? `<button class="btn peq fant" type="button" data-cxdel="${i}">Remover</button>` : ''}</td></tr>`; }).join('');
+  return `<h3>Códigos da grade</h3><div class="dica" style="margin:0 0 10px">Ligue ou desligue os códigos que aparecem na barra da escala, nos pedidos e na legenda. Ao salvar, vale na hora para todas as lojas. Código desligado não pode mais ser lançado, mas o que já está na escala continua valendo e aparecendo. Fora do quadro (—) e Shopping fechado (cinza) são automáticos.</div>
+    <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Código</th><th>Nome</th><th>Regra</th><th>Situação</th></tr></thead><tbody>${sis}</tbody></table></div>
+    <h3>Códigos criados pelo RH</h3><div class="dica" style="margin:0 0 10px">Sigla de 1 a 4 letras ou números (ex.: FE, LIC, T2), nome que aparece na legenda, cor (o texto fica em grafite ou branco, o que tiver mais contraste) e a regra usada nas contas da escala. Marque "Barra" para o código ficar junto de ABE, INT, FEC; sem marcar, ele fica em "Mais opções". Depois de salvo, o código não é apagado (as escalas podem usá-lo): só desligado.</div>
+    <div class="tabela-rolar"><table class="ped cfg-tab"><thead><tr><th>Prévia</th><th>Sigla</th><th>Nome (legenda)</th><th>Cor</th><th>Regra</th><th>Barra</th><th>Ligado</th><th></th></tr></thead><tbody>${ext || '<tr><td colspan="8" class="nuvem">Nenhum código criado ainda.</td></tr>'}</tbody></table></div>
+    <div class="linha" style="margin-top:12px"><button class="btn" type="button" data-cxnovo>Novo código</button></div>`;
+}
 function cfgPadrao(h, i){
   const fx = (k, nome, sab) => { const f = sab ? (h.sab||{})[k] : h[k]; return `<div class="cfg-faixa"><span>${nome}</span>${campoHora(i, k, sab, 0, f, nome + ' — entrada')} – ${campoHora(i, k, sab, 1, f, nome + ' — saída')}<small>${FAIXA_OK(f) ? duracao(f, h.intervalo) : ''}</small></div>`; };
   const base = !h.desde && CFG_RASC.horarios.filter(x=>x.regime===h.regime && !x.desde).indexOf(h)===0;
@@ -3300,12 +3379,19 @@ document.addEventListener('input', e=>{
   else if(t.dataset.cd!=null){ const v = ondeDe(t.value); CFG_RASC.cidades = CFG_RASC.cidades || {}; if(!t.value.trim() || v===CIDADE_LOJA_PADRAO[t.dataset.cd]) delete CFG_RASC.cidades[t.dataset.cd]; else CFG_RASC.cidades[t.dataset.cd] = v; }
   else if(t.dataset.fc!=null){ const f = CFG_RASC.fechados[+t.dataset.fc];
     if(t.dataset.k==='dm'){ const m = t.value.match(/^(\d{1,2})\/(\d{1,2})$/); f.dm = m ? String(+m[2]).padStart(2,'0') + '-' + String(+m[1]).padStart(2,'0') : 'x'; } else f.nome = t.value; }
+  else if(t.dataset.cx!=null && t.type!=='checkbox' && t.tagName!=='SELECT'){ const e = CFG_RASC.codigos.extras[+t.dataset.cx];
+    if(t.dataset.k==='c'){ const v = t.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); if(v !== t.value) t.value = v; e.c = v; }
+    else if(t.dataset.k==='cor') e.cor = t.value.toUpperCase(); else e.nome = t.value;
+    const pv = document.querySelector(`[data-cxprev="${t.dataset.cx}"]`); if(pv) pv.innerHTML = chipCfgCod(e.c, e.cor); }
   else if(t.dataset.lj!=null && t.type!=='checkbox'){ const o = CFG_LOJAS[t.dataset.lj] = CFG_LOJAS[t.dataset.lj] || {}; if(t.dataset.k==='supervisor'){ o.supervisor = t.value; o.supervisorCadastro = t.value; } else o[t.dataset.k] = t.value; }
 });
 document.addEventListener('change', e=>{
   const t = e.target; if(!CFG_RASC || !t.closest || !t.closest('#cfgPainel')) return;
   if(t.dataset.fr!=null || t.dataset.cd!=null){ cfgAtualizarPrevia(); return; }   // só a coluna da prévia (não tira o foco do próximo campo)
   if(t.dataset.cfg){ CFG_RASC.exibir[t.dataset.cfg] = t.checked; }
+  else if(t.dataset.codoff){ const k = CFG_RASC.codigos; k.off = k.off.filter(c=>c!==t.dataset.codoff); if(!t.checked) k.off.push(t.dataset.codoff);
+    if(t.nextElementSibling) t.nextElementSibling.textContent = t.checked ? 'ligado' : 'desligado'; }
+  else if(t.dataset.cx!=null && (t.type==='checkbox' || t.tagName==='SELECT')){ const e = CFG_RASC.codigos.extras[+t.dataset.cx]; e[t.dataset.k] = t.type==='checkbox' ? t.checked : t.value; }
   else if(t.dataset.tela){ const l = CFG_RASC.exibir.telas[t.dataset.pf] = (CFG_RASC.exibir.telas[t.dataset.pf] || []).filter(x=>x!==t.dataset.tela); if(!t.checked) l.push(t.dataset.tela); }
   else if(t.dataset.hrsab!=null){ const h = CFG_RASC.horarios[+t.dataset.hrsab]; h.sab = t.checked ? {ABE:h.ABE.slice(), INT:h.INT.slice(), FEC:h.FEC.slice()} : null; renderCfg(); }
   else if(t.dataset.lj!=null && t.type==='checkbox'){ const o = CFG_LOJAS[t.dataset.lj] = CFG_LOJAS[t.dataset.lj] || {}; o.ativa = t.checked; t.closest('tr').classList.toggle('cfg-inativa', !t.checked); }
@@ -3325,6 +3411,9 @@ document.addEventListener('click', async e=>{
   if(b.dataset.rgdel!=null){ CFG_RASC.regimes.splice(+b.dataset.rgdel, 1); renderCfg(); return; }
   if(b.dataset.frnovo!=null){ CFG_RASC.feriados.push({quando:'', nome:'', onde:''}); renderCfg(); const cp = $('cfgCorpo'), ins = cp.querySelectorAll('[data-fr][data-k="quando"]'); if(ins.length) ins[ins.length-1].focus(); return; }
   if(b.dataset.frdel!=null){ CFG_RASC.feriados.splice(+b.dataset.frdel, 1); renderCfg(); return; }
+  if(b.dataset.cxnovo!=null){ CFG_RASC.codigos.extras.push({c:'', nome:'', cor:'#DBEAFE', regra:'folgaExtra', principal:false, ativo:true}); renderCfg();
+    const ins = $('cfgCorpo').querySelectorAll('[data-cx][data-k="c"]'); if(ins.length) ins[ins.length-1].focus(); return; }
+  if(b.dataset.cxdel!=null){ CFG_RASC.codigos.extras.splice(+b.dataset.cxdel, 1); renderCfg(); return; }
   if(b.dataset.fcnovo!=null){ CFG_RASC.fechados.push({dm:'x', nome:''}); renderCfg(); return; }
   if(b.dataset.fcdel!=null){ CFG_RASC.fechados.splice(+b.dataset.fcdel, 1); renderCfg(); return; }
   if(b.dataset.ljdel){ delete CFG_LOJAS[b.dataset.ljdel]; renderCfg(); return; }
@@ -3362,6 +3451,13 @@ async function salvarCfg(){
     if(frRuim) throw new Error(`Feriados: confira "${frRuim.nome || 'sem nome'}" (quando: DD/MM ou Páscoa+60; onde: Cidade/UF, Estado SP ou Todo o Brasil; e o nome)`);
     const cdRuim = Object.entries(CFG_RASC.cidades||{}).find(([l,c])=>!/^[^/]{2,60}\/[A-Z]{2}$/.test(c));
     if(cdRuim) throw new Error(`Feriados: cidade da loja ${cdRuim[0]} no formato Cidade/UF (ex.: São Paulo/SP)`);
+    const vistos = new Set();
+    for(const e of CFG_RASC.codigos.extras){
+      if(!SIGLA_OK(e.c)) throw new Error(`Códigos da grade: a sigla "${e.c || '(vazia)'}" não vale. Use de 1 a 4 letras ou números, começando por letra, diferente dos códigos do sistema (ABE, INT, FEC, DOM, FO, EF, FF, DAY, CO, FER, AF, HE, SF, FQ)`);
+      if(vistos.has(e.c)) throw new Error(`Códigos da grade: a sigla ${e.c} está repetida`); vistos.add(e.c);
+      if(!String(e.nome||'').trim()) throw new Error(`Códigos da grade: dê um nome (legenda) ao código ${e.c}`);
+      if(!REGRAS_COD[e.regra]) throw new Error(`Códigos da grade: escolha a regra do código ${e.c}`);
+    }
     const mudouLojas = JSON.stringify(CFG_LOJAS) !== JSON.stringify(LOJAS_INFO || {});
     await salvarPainelRemoto(CFG_RASC);
     if(mudouLojas){
@@ -3574,6 +3670,7 @@ let HORARIO_NA_GRADE = false;          // vem da engrenagem (Exibição > Horár
 const horarioGrade = (code, x) => HORARIO_NA_GRADE ? horario(code, x) : '';
 function aplicarPainel(p){
   PAINEL = normalizarPainel(p);
+  aplicarCodigosExtras();
   HORARIO_NA_GRADE = !!PAINEL.exibir.horarios;
   Object.keys(SHOPPING_FECHADO).forEach(k=>delete SHOPPING_FECHADO[k]);
   PAINEL.fechados.forEach(f=>{ SHOPPING_FECHADO[f.dm] = String(f.nome||'').trim() || 'Shopping fechado'; });
@@ -3582,7 +3679,9 @@ function aplicarPainel(p){
   if(window.__painelUI){
     aplicarPaleta(PAINEL.tema.paleta);
     if(PAINEL.tema.modo && !temaEscolhido()) aplicarTema(PAINEL.tema.modo, false);
-    renderRegrasDinamicas(); renderLegenda();
+    renderRegrasDinamicas(); renderLegenda(); renderTiposPedido();
+    if(!codAtivo(pincel==='HE' ? 'HE' : pincel)){ pincel = 'FO'; }
+    renderPinceis();
   }
 }
 function salvarPainelLocal(){ try{ localStorage.setItem(CHAVE_PAINEL, JSON.stringify(PAINEL)); }catch(e){} }
@@ -3605,6 +3704,7 @@ function horas(code, x){
   if(code==='INT' && x && x.dom && x.dow!==0){ const p = padraoDe(x); return horasFaixa(p.DOM, p); }   // feriado: INT no horário do domingo
   if(TURNOS[code]){ const p = padraoDe(x); return horasFaixa(faixaTurno(p, code, x), p); }
   if(code==='DOM'){ const p = padraoDe(x); return horasFaixa(p.DOM, p); }
+  if(semHorario(code) && x && REG[x.reg]) return REG[x.reg].semanal / (7 - REG[x.reg].fator);   // sem horário fixo: jornada diária do contrato
   return 0;
 }
 const fmtH = h => { const t = Math.round(h*60); return Math.floor(t/60)+'h'+String(t%60).padStart(2,'0'); };
@@ -4065,7 +4165,7 @@ function validar(){
   for(const p of S.equipe){
     const prob = []; let vazios = 0; const cont = {FO:0,FF:0,DAY:0,CO:0,HE:0}; let horasMes = 0, horasHE = 0;
     const diasP = dias.map(x=>XP(p,x));
-    for(const x of diasP){ const c = g(p.id,x.d); if(!c) vazios++; if(cont[c]!=null) cont[c]++; if(c==='EF' || c==='SF') cont.FO++; if(isHE(c)){ cont.HE++; horasHE += horas(TURNO_DE[c],x); } horasMes += horas(c,x); }
+    for(const x of diasP){ const c = g(p.id,x.d); if(!c) vazios++; if(cont[c]!=null) cont[c]++; if(c!=='FO' && comoFO(c)) cont.FO++; if(isHE(c)){ cont.HE++; horasHE += horas(TURNO_DE[c],x); } horasMes += horas(c,x); }
     if(confianca(p)){ horasMes = 0; horasHE = 0; }
     const J = confianca(p) ? {sems:[], probs:[]} : jornadaPessoa(p, diasP);
     for(const w of J.sems){ w.probs.forEach(t=>prob.push(`semana ${w.rot}: ${t}`)); w.avisos.forEach(t=>alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · semana ${w.rot}: ${esc(t)}`})); }
@@ -4084,17 +4184,17 @@ function validar(){
         if(naLoja(c)){ dSeq.push(x.d); fSeq = []; if(dSeq.length>=limite) prob.push(`${limite} domingos seguidos trabalhando (${nome(dSeq.slice(-limite))})${p.sexo==='F'?': mulher trabalha um domingo e folga o outro':': homem trabalha no máximo 2 domingos seguidos'}`); }
         else if(folgaDom(c)){ fSeq.push(x.d); dSeq = []; if(fSeq.length>=2) prob.push(`2 domingos seguidos de folga (${nome(fSeq.slice(-2))}): ${p.sexo==='F'?'mulher trabalha um domingo e folga o outro':'homem folga 1 domingo e trabalha até 2'}`); }
         else { dSeq = []; fSeq = []; }
-        if(c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
+        if(c && isTrab(c) && c!=='DOM' && !semHorario(c)) prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
       }
     } else for(const x of doms){
       const c = g(p.id,x.d);
       if(naLoja(c)){ dSeq.push(x.d); if(dSeq.length===limite) prob.push(`${limite} domingos seguidos trabalhando (${dSeq.join(', ')})${p.sexo==='F'?': mulher folga um domingo sim e outro não':''}`); }
       else dSeq = [];
-      if(c && isTrab(c) && c!=='DOM') prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
+      if(c && isTrab(c) && c!=='DOM' && !semHorario(c)) prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
     }
     for(const x of dias){ const c=g(p.id,x.d);
       if(c==='DOM' && x.dow!==0) prob.push(`dia ${x.d}: DOM só vale aos domingos${x.dom ? ' (no feriado é INT)' : ''}`);
-      else if(x.dom && x.dow!==0 && c && isTrab(c) && TURNO_DE[c]!=='INT') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar INT ou FO`); }
+      else if(x.dom && x.dow!==0 && c && isTrab(c) && !semHorario(c) && TURNO_DE[c]!=='INT') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar INT ou FO`); }
     // total de folgas do mês
     const temNeutro = dias.some(x=>isNeutro(g(p.id,x.d)));
     const req = folgasMes(diasP);
@@ -4177,7 +4277,7 @@ function validar(){
     if(!x.dom && !x.fechado && cheio && deFolga('Gerente', x)){ const tr = S.equipe.filter(p=>p.cargo==='Trainee' && naLoja(g(p.id,x.d))); if(tr.length && !tr.some(p=>TURNO_DE[g(p.id,x.d)]==='FEC')) alertas.push({tipo:'av', txt:`${lbl} · gerente de folga: o trainee fica na tarde e faz o fechamento (${tr.map(p=>esc(p.nome)).join(', ')})`}); }
     if((x.dow===1 || x.dow===5) && !x.fechado){ const gf = S.equipe.filter(p=>p.cargo==='Gerente' && isFolga(g(p.id,x.d))); if(gf.length) alertas.push({tipo:'er', txt:`${lbl} · gerente de folga numa ${x.dow===1?'segunda':'sexta'}-feira: o gerente não folga de segunda nem de sexta`}); }
     if(x.dow===1 && !x.dom){ const gs = S.equipe.filter(p=>p.cargo==='Gerente' && naLoja(g(p.id,x.d)) && TURNO_DE[g(p.id,x.d)]!=='ABE'); if(gs.length) alertas.push({tipo:'av', txt:`${lbl} · segunda-feira o gerente fica no turno da manhã (abertura): ${gs.map(p=>esc(p.nome)).join(', ')}`}); }
-    if(x.dow===6){ const fs = S.equipe.filter(p=>['FO','CO','DAY'].includes(g(p.id,x.d))); if(fs.length) alertas.push({tipo:'av', txt:`${lbl} · sábado ninguém folga: ${fs.map(p=>esc(p.nome)+' ('+COD[g(p.id,x.d)].rot+')').join(', ')}`}); }
+    if(x.dow===6){ const fs = S.equipe.filter(p=>{ const v = g(p.id,x.d); return ['FO','CO','DAY'].includes(v) || (COD[v] && COD[v].extra && isFolga(v)); }); if(fs.length) alertas.push({tipo:'av', txt:`${lbl} · sábado ninguém folga: ${fs.map(p=>esc(p.nome)+' ('+COD[g(p.id,x.d)].rot+')').join(', ')}`}); }
     if(!x.dom && !x.fechado){ const gf = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))); if(gf.length>1) alertas.push({tipo:'er', txt:`${lbl} · ${gf.map(p=>esc(p.nome)+' ('+esc(p.cargo).toLowerCase()+')').join(' e ')} de folga no mesmo dia: a gestão não folga junto`}); }
     if(x.dow===0 && !x.fechado){ const trT = S.equipe.filter(p=>p.cargo==='Trainee' && naLoja(g(p.id,x.d))), asT = S.equipe.filter(p=>p.cargo==='Assistente'); if(trT.length && asT.length && !asT.some(p=>naLoja(g(p.id,x.d)))) alertas.push({tipo:'er', txt:`${lbl} · o trainee trabalha no domingo e nenhum assistente trabalha junto`}); }
     cob[x.d] = c;
@@ -4208,7 +4308,7 @@ function mesDelta(mes, k){ let [y,m] = mes.split('-').map(Number); m += k; while
 // domingos do mês anterior entram na conta). Até dezembro/2026 vale a regra antiga, sem mudança.
 const DOM_REGRA_NOVA = '2027-01';
 const regraDomNova = () => !!(S && S.mes && S.mes >= DOM_REGRA_NOVA);
-const folgaDom = c => c==='FO' || c==='EF' || c==='SF' || c==='FF' || c==='DAY' || c==='CO';
+const folgaDom = c => isFolga(c);   // FO, EF, SF, FF, DAY, CO e as folgas criadas pelo RH
 // códigos dos domingos do mês anterior da pessoa (do mais antigo ao mais recente); vazio se não houver escala
 function domsAnteriores(p){
   if(!regraDomNova()) return [];
@@ -4265,13 +4365,13 @@ function jornadaPessoa(p, dias){
     w.vazios = its.filter(it=>!it.fora && !it.c).length;
     w.hNorm = its.reduce((a,it)=>a+(isTrab(it.c) ? horas(it.c,it.x) : 0),0);
     w.hHE = its.reduce((a,it)=>a+(isHE(it.c) ? horas(TURNO_DE[it.c],it.x) : 0),0);
-    w.fo = its.filter(it=>it.c==='FO' || it.c==='EF' || it.c==='SF').length;   // EF (Folga Escala Flexível) conta como FO
+    w.fo = its.filter(it=>comoFO(it.c)).length;   // EF (Folga Escala Flexível) conta como FO
     w.foFech = its.filter(it=>it.c==='SF' && it.x.fechado && it.x.dow!==0).length;   // 5.7.1: folga forçada pelo shopping fechado não é folga a mais
     w.he = its.filter(it=>isHE(it.c));
     w.desc = its.filter(it=>isDescanso(it.c)).length;
     w.ff = its.filter(it=>it.c==='FF').length; w.co = its.filter(it=>it.c==='CO').length; w.day = its.filter(it=>it.c==='DAY').length;
     // semana com shopping fechado ou feriado (jornada reduzida pelo feriado) não cobra horas a menos
-    w.abono = its.some(it=>['FF','DAY','CO'].includes(it.c) || it.x.fechado || it.x.feriado || false) || w.fo > Math.round(its.reduce((a,it)=>a+REG[it.x.reg].fator,0)/7);   // folga extra do arredondamento do mês
+    w.abono = its.some(it=>['FF','DAY','CO'].includes(it.c) || (isFolga(it.c) && !comoFO(it.c)) || it.x.fechado || it.x.feriado || false) || w.fo > Math.round(its.reduce((a,it)=>a+REG[it.x.reg].fator,0)/7);   // folga extra do arredondamento do mês
     w.neutro = its.some(it=>isNeutro(it.c));
     w.reg6 = its.some(it=>it.x.reg==='6x1');
     w.limite = Math.round(its.reduce((a,it)=>a+REG[it.x.reg].semanal/7,0)*10)/10;   // proporcional quando mistura 6x1 e 5x2
@@ -4332,7 +4432,7 @@ function semResponsavel(x, A){
 let DIAG_ACOES = [];
 function contaDia(x){
   const c = {ABE:[],INT:[],FEC:[],DOM:[], off:[], lid:{ABE:[],INT:[],FEC:[],DOM:[]}};
-  for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(v==='FO' || v==='EF' || v==='SF') c.off.push(p); }
+  for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(comoFO(v)) c.off.push(p); }
   return c;
 }
 function seqOkMes(p){ let run = 0; for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } else run = 0; } return true; }
@@ -4806,7 +4906,7 @@ function gerar(){
   dias.forEach(x=>{ offCount[x.d]=0; liderOff[x.d]=0; chaveOff[x.d]=0; });
   S.equipe.forEach(p=>dias.forEach(x=>{ if(isFora(g(p.id,x.d))){ offCount[x.d]++; if(ehLider(p)) liderOff[x.d]++; if(CHAVE.includes(p.cargo)) chaveOff[x.d]++; } }));
   const ordem = [...S.equipe].sort((a,b)=> (ehLider(b)-ehLider(a)));
-  const folgaGer = c => c==='FO' || c==='EF' || c==='SF' || (heEhDescansoNoGerador() && isHE(c));   // EF (lançada à mão) já é a folga da semana
+  const folgaGer = c => comoFO(c) || (heEhDescansoNoGerador() && isHE(c));   // EF (lançada à mão) já é a folga da semana
   const descGer = c => isFora(c) || (heEhDescansoNoGerador() && isHE(c));
   const ultimaFolga = (p,d) => { for(let k=d-1;k>=1;k--){ const c = g(p.id,k); if(descGer(c)) return k; } return 0; };
   dias.forEach(x=>{ gFolga[x.d] = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))).length; });
@@ -5221,6 +5321,7 @@ const BI = {
   eraser:'<path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L10 21z"/><path d="M22 21H7M5 12l7 7"/>',
   bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   flex:'<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  tag:'<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   caber:'<path d="M3 9V4h5M21 9V4h-5M3 15v5h5M21 15v5h-5M8 12h8M10 10l-2 2 2 2M14 10l2 2-2 2"/>',
   trash:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>',
   printer:'<path d="M6 9V2h12v7"/><rect x="6" y="14" width="12" height="8"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>',
@@ -5229,24 +5330,30 @@ const BI = {
 };
 const bi = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BI[n]||''}</svg>`;
 function pintarBI(raiz){ (raiz||document).querySelectorAll('[data-bi]').forEach(e=>{ if(!e.firstChild) e.innerHTML = bi(e.dataset.bi); }); }
-const PRINC = [['ABE','sun','Abertura'],['INT','clock','Intermediário'],['FEC','moon','Fechamento'],['DOM','cal','Domingo'],['FO','bed','Folga'],['EF','flex','Folga Escala Flexível']];
-const MAIS = [['FF','Feriado'],['DAY','Dayoff'],['CO','Compensação'],['FER','Férias'],['AF','Afastamento'],['FQ','Fora do quadro'],['HE','Hora extra']];
+const PRINC_BASE = [['ABE','sun','Abertura'],['INT','clock','Intermediário'],['FEC','moon','Fechamento'],['DOM','cal','Domingo'],['FO','bed','Folga'],['EF','flex','Folga Escala Flexível']];
+const MAIS_BASE = [['FF','Feriado'],['DAY','Dayoff'],['CO','Compensação'],['FER','Férias'],['AF','Afastamento'],['FQ','Fora do quadro'],['HE','Hora extra']];
+// 5.8.0: só os códigos ligados; os criados pelo RH entram na barra principal ou em "Mais opções"
+const extrasAtivos = () => CODIGOS.filter(x=>x.extra && x.ativo!==false);
+const listaPrinc = () => PRINC_BASE.filter(([c])=>codAtivo(c)).concat(extrasAtivos().filter(x=>x.principal).map(x=>[x.c,'tag',x.desc]));
+const listaMais = () => { const b = MAIS_BASE.filter(([c])=>codAtivo(c)), he = b.findIndex(k=>k[0]==='HE'), ex = extrasAtivos().filter(x=>!x.principal).map(x=>[x.c,x.desc]);
+  if(he<0) return b.concat(ex); return b.slice(0,he).concat(ex, b.slice(he)); };
 const NOME_TURNO_HE = {A:'Abertura', I:'Intermediário', F:'Fechamento'};
 function rotPincel(c){
   if(c==='') return {cls:'c-LIMPAR', rot:'⌫', nome:'Apagar', det:'Clique nas células para limpar'};
   if(c==='HE'){ const t = TURNOS[{A:'ABE',I:'INT',F:'FEC'}[turnoHE]]; return {cls:'c-HE', rot:'HE', nome:'Hora extra', det:'Na folga · '+NOME_TURNO_HE[turnoHE]+(t && HORARIO_NA_GRADE?' '+horarioNoMes({A:'ABE',I:'INT',F:'FEC'}[turnoHE]):'')}; }
   const x = COD[c]; if(!x) return {cls:'', rot:c, nome:'', det:''};
-  const t = TURNOS[c], mais = MAIS.find(k=>k[0]===c);
-  const nome = (PRINC.find(k=>k[0]===c)||[])[2] || (mais && mais[1]) || x.desc;
-  const det = c==='EF' ? 'Conta como a folga da semana' : !HORARIO_NA_GRADE ? (t ? 'seg a sáb' : (x.desc!==nome ? descSemHora(x.desc) : '')) : (t || c==='DOM') ? horarioNoMes(c) : (x.desc!==nome ? x.desc : '');
+  const t = TURNOS[c], mais = listaMais().find(k=>k[0]===c);
+  const nome = (listaPrinc().find(k=>k[0]===c)||[])[2] || (mais && mais[1]) || x.desc;
+  const det = x.extra ? REGRAS_COD[x.regra] : c==='EF' ? 'Conta como a folga da semana' : !HORARIO_NA_GRADE ? (t ? 'seg a sáb' : (x.desc!==nome ? descSemHora(x.desc) : '')) : (t || c==='DOM') ? horarioNoMes(c) : (x.desc!==nome ? x.desc : '');
   return {cls:x.cls, rot:c==='DAY'?'🎉':x.rot, nome, det};
 }
 function renderPinceis(){
-  $('pinceis').innerHTML = PRINC.map(([c,icn,nome])=>{
+  if(!codAtivo(pincel)){ pincel = 'FO'; }
+  $('pinceis').innerHTML = listaPrinc().map(([c,icn,nome])=>{
     const r = rotPincel(c);
     return `<button type="button" class="cod-bt ${COD[c].cls}" data-p="${c}" aria-pressed="false" title="${esc(nome+(r.det?' · '+r.det:''))}"><span class="be-ic">${bi(icn)}</span><span><b>${c}</b><span class="nm">${nome}</span></span></button>`;
   }).join('');
-  $('beMenu').innerHTML = MAIS.map(([c,nome])=>{
+  $('beMenu').innerHTML = listaMais().map(([c,nome])=>{
     const r = rotPincel(c);
     const item = `<button type="button" role="menuitem" data-p="${c}" title="${esc(r.det||nome)}"><span class="mini ${r.cls}">${esc(r.rot)}</span>${nome}</button>`;
     return c==='HE' ? '<hr>' + item + `<div class="he-tr" role="group" aria-label="Turno da hora extra">${['A','I','F'].map(k=>`<button type="button" data-he="${k}" class="${turnoHE===k?'on':''}">${NOME_TURNO_HE[k]}</button>`).join('')}</div>` : item;
@@ -5257,7 +5364,7 @@ function abrirMais(on){ const m = $('beMenu'); if(on===undefined) on = m.hidden;
 function marcarAtivo(){
   document.querySelectorAll('#barraEd [data-p]').forEach(b=>{ const on = b.dataset.p===pincel; b.classList.toggle('ativo', on); if(b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', on); });
   document.querySelectorAll('#beMenu [data-he]').forEach(b=>b.classList.toggle('on', b.dataset.he===turnoHE));
-  const emMais = MAIS.some(k=>k[0]===pincel), r = rotPincel(pincel);
+  const emMais = listaMais().some(k=>k[0]===pincel), r = rotPincel(pincel);
   $('beMaisBtn').classList.toggle('ativo', emMais);
   $('beMaisBtn').innerHTML = (emMais ? `<span class="mini ${r.cls}">${esc(r.rot)}</span>${esc(r.nome)}` : `<span class="be-ic">${bi('grid')}</span>Mais opções`) + `<span class="seta">${bi('down')}</span>`;
   $('beAtivo').innerHTML = `<span class="mini ${r.cls}">${esc(r.rot)}</span><span class="tx-sel"><small>Código selecionado</small><b>${esc(r.nome)}</b>${r.det?`<span>${esc(r.det)}</span>`:''}</span>`;
@@ -5274,10 +5381,18 @@ function renderRegrasDinamicas(){
   f.style.display = ds.length ? '' : 'none';
   f.innerHTML = `<b>${esc(ds.length > 1 ? ds.slice(0,-1).join(', ') + ' e ' + ds[ds.length-1] : ds[0] || '')}</b>: shopping fechado em todos os anos. A grade fica anulada (cinza e bloqueada) para todos; nas contas o dia vale como a folga da semana.`;
 }
+// código aparece na legenda se está ligado ou se já está lançado na escala aberta
+function naLegenda(x){
+  if(x.tipo==='he' && x.c!=='HEA') return false;
+  if(codAtivo(x.c)) return true;
+  if(!S || !S.grade) return false;
+  const grupo = x.tipo==='he' ? ['HEA','HEI','HEF','HED'] : [x.c];
+  return Object.values(S.grade).some(l=>Object.values(l||{}).some(v=>grupo.includes(v)));
+}
 function renderLegenda(){
   // com "Mostrar horários" desligado na engrenagem, a legenda fica só com os códigos (pedido do RH, 27/11/2026)
   const comHora = HORARIO_NA_GRADE, int = padraoDe(infoDia((S && S.mes ? S.mes : '2026-12') + '-01')).intervalo;
-  $('legenda').innerHTML = '<tr><th>Código</th><th>Descrição</th>' + (comHora ? '<th>Horário no mês</th>' : '') + '</tr>' + CODIGOS.filter(x=>x.tipo!=='he' || x.c==='HEA').map(x=>{
+  $('legenda').innerHTML = '<tr><th>Código</th><th>Descrição</th>' + (comHora ? '<th>Horário no mês</th>' : '') + '</tr>' + CODIGOS.filter(naLegenda).map(x=>{
     if(x.tipo==='he') return `<tr><td><span class="chip c-HE">HE</span></td><td>Hora extra na folga</td>${comHora ? '<td>Horário do turno escolhido. Conta como a folga da semana e como presença na loja.</td>' : ''}</tr>`;
     const t = TURNOS[x.c];
     return `<tr><td><span class="chip ${x.cls}">${esc(x.rot)}</span></td><td>${esc(t?t.nome:descSemHora(x.desc))}</td>${comHora ? `<td>${t || x.c==='DOM' ? esc(horarioNoMes(x.c)) : ''}</td>` : ''}</tr>`;
@@ -5426,7 +5541,7 @@ function ancorarEvento(e){
 window.addEventListener('scroll', ()=>{ const es = $('espacoRolagem'); if(es && parseFloat(es.style.height) > 0 && es.getBoundingClientRect().top > innerHeight) es.style.height = '0'; }, {passive:true});
 function render(semCarimbo){
   const ancora = ancoraTela();
-  try{ return renderCorpo(semCarimbo); } finally { restaurarAncora(ancora); }
+  try{ return renderCorpo(semCarimbo); } finally { renderLegenda(); restaurarAncora(ancora); }   // legenda acompanha os códigos usados na grade
 }
 // 5.6.0: "Caber na tela": no computador a grade inteira cabe na largura (sem rolagem lateral): o cargo desce para a linha
 // do nome e o resumo do mês fica em 2 colunas (o resto aparece ao passar o mouse). No celular o cargo também desce para a
@@ -5648,7 +5763,7 @@ async function imagemEscala(){
   const dias = diasDoMes(), [y,m] = S.mes.split('-').map(Number);
   const E = 2, wN = 230, wC = 110, wD = 44, hH = 44, hR = 34, pad = 24, topo = 78;
   const gs = S.equipe.filter(confianca);
-  const legenda = CODIGOS.filter(x=>x.tipo!=='he' || x.c==='HEA');
+  const legenda = CODIGOS.filter(naLegenda);
   const W = pad*2 + wN + wC + dias.length*wD, linhasLeg = Math.ceil(legenda.length/6);
   const H = topo + hH + S.equipe.length*hR + 20 + linhasLeg*26 + (gs.length?40:0) + pad;
   const cv = document.createElement('canvas'); cv.width = W*E; cv.height = H*E;
@@ -5684,7 +5799,7 @@ async function imagemEscala(){
       const xx = xd + i*wD, cod = x.fechado ? 'SF' : g(p.id,x.d), k = COD[cod];
       if(x.dow===0 && !k){ c.fillStyle = '#F2F4F7'; c.fillRect(xx, yy, wD, hR); }
       if(!k) return;
-      const [bg,fg] = COR_COD[cod] || ['#FFFFFF','#151820'];
+      const [bg,fg] = COR_COD[cod] || corDoCod(cod) || ['#FFFFFF','#151820'];
       c.fillStyle = bg; c.fillRect(xx+1, yy+1, wD-2, hR-2);
       if(cod==='FER' || cod==='AF'){ c.strokeStyle = '#C9C9C9'; c.lineWidth = 1; c.strokeRect(xx+1.5, yy+1.5, wD-3, hR-3); }
       if(/^HE/.test(cod)){ c.strokeStyle = '#FF641C'; c.lineWidth = 2; c.strokeRect(xx+2, yy+2, wD-4, hR-4); }
@@ -5706,7 +5821,7 @@ async function imagemEscala(){
   let ly = yF + 30; c.font = F(500,11);
   legenda.forEach((x,i)=>{
     const col = i%6, row = Math.floor(i/6), lx = x0 + col*((W-pad*2)/6), yy = ly + row*26;
-    const [bg,fg] = COR_COD[x.c] || ['#fff','#151820'];
+    const [bg,fg] = COR_COD[x.c] || corDoCod(x.c) || ['#fff','#151820'];
     c.fillStyle = bg; c.fillRect(lx, yy-13, 34, 18); if(x.c==='FER'||x.c==='AF'||x.c==='FQ'){ c.strokeStyle='#C9C9C9'; c.strokeRect(lx+.5, yy-12.5, 33, 17); }
     c.fillStyle = fg; c.font = F(700,10.5); centro(x.tipo==='he'?'HE':x.rot, lx, 34, yy);
     const t = TURNOS[x.c]; c.fillStyle = '#344054'; c.font = F(500,11);
@@ -5729,6 +5844,10 @@ async function imprimirEscala(){
 
 /* ================= Calendário de folgas dos gerentes (RH e supervisores) ================= */
 const CG_COD = {FO:'Folga', EF:'Folga Escala Flexível', FF:'Feriado', DAY:'Dayoff', CO:'Compensação', FER:'Férias', AF:'Afastamento'};
+// 5.8.0: folgas e ausências criadas pelo RH também entram no calendário; colunas só dos códigos ligados ou usados no mês
+const cgConta = c => !!CG_COD[c] || !!(COD[c] && COD[c].extra && COD[c].tipo!=='trab');
+const cgNome = c => CG_COD[c] || (COD[c] ? COD[c].desc : c);
+const cgCods = itens => Object.keys(CG_COD).concat(CODIGOS.filter(x=>x.extra && x.tipo!=='trab').map(x=>x.c)).filter(c=>codAtivo(c) || itens.some(i=>i.cod===c));
 let CG_DADOS = null, CG_MES = '', cgBusca = 0;
 const veCalendario = () => (rhReal() && !VISAO_GERENTE) || SOU_SUP;
 // folgas do gerente a partir do estado salvo de uma escala
@@ -5736,7 +5855,7 @@ function folgasGerentesDoEstado(est, loja){
   const out = [];
   ((est && est.equipe) || []).filter(p=>p.cargo==='Gerente').forEach(p=>{
     const gp = (est.grade||{})[p.id] || {};
-    Object.keys(gp).forEach(d=>{ if(CG_COD[gp[d]]) out.push({loja, nome:p.nome||'Gerente', dia:Number(d), cod:gp[d]}); });
+    Object.keys(gp).forEach(d=>{ if(cgConta(gp[d])) out.push({loja, nome:p.nome||'Gerente', dia:Number(d), cod:gp[d]}); });
   });
   return out;
 }
@@ -5772,17 +5891,17 @@ function renderCalGer(){
   for(let d=1; d<=ndias; d++){
     const dw = (dow1 + d - 1) % 7, l = porDia[d] || [], fx = fecha(d);
     h += `<div class="cg-dia ${dw===0?'dom':''} ${fx?'fechado':''} ${l.length?'':'vazio-dia'}"><div class="cg-num">${d}<small>${fx ? 'shopping fechado' : (l.length ? l.length + (l.length===1?' de folga':' de folga') : '')}</small></div>`;
-    if(!fx) h += l.map(i=>`<button type="button" class="cg-it ${i.cod}" data-cgloja="${esc(i.loja)}" title="${esc(i.nome)} · ${esc(i.loja)} · ${CG_COD[i.cod]} em ${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}"><b>${esc(i.nome.split(' ')[0])}</b> <span>· ${esc(i.loja)}${i.cod!=='FO' ? ' · '+CG_COD[i.cod] : ''}</span></button>`).join('');
+    if(!fx) h += l.map(i=>`<button type="button" class="cg-it ${i.cod}" data-cgloja="${esc(i.loja)}" title="${esc(i.nome)} · ${esc(i.loja)} · ${esc(cgNome(i.cod))} em ${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}"><b>${esc(i.nome.split(' ')[0])}</b> <span>· ${esc(i.loja)}${i.cod!=='FO' ? ' · '+CG_COD[i.cod] : ''}</span></button>`).join('');
     h += '</div>';
   }
   const resto = (7 - (dow1 + ndias) % 7) % 7; for(let i=0;i<resto;i++) h += '<div class="cg-dia fora" aria-hidden="true"></div>';
   $('calGerBox').innerHTML = h + '</div>';
   // soma por gerente (conta todos os dias do mês, inclusive 25/12 e 01/01)
   const tot = {};
-  itens.forEach(i=>{ const k = i.loja+'|'+i.nome; const t = tot[k] = tot[k] || {loja:i.loja, nome:i.nome, FO:0, FF:0, DAY:0, CO:0, FER:0, AF:0}; t[i.cod]++; });
-  const cods = Object.keys(CG_COD), lst = Object.values(tot).sort((a,b)=>a.loja.localeCompare(b.loja) || a.nome.localeCompare(b.nome));
-  const soma = c => lst.reduce((a,t)=>a+t[c],0), totL = t => cods.reduce((a,c)=>a+t[c],0);
-  $('cgTotais').innerHTML = lst.length ? `<table class="cg-tot"><thead><tr><th>Gerente</th><th>Loja</th>${cods.map(c=>`<th class="n">${CG_COD[c]}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${
+  itens.forEach(i=>{ const k = i.loja+'|'+i.nome; const t = tot[k] = tot[k] || {loja:i.loja, nome:i.nome}; t[i.cod] = (t[i.cod]||0) + 1; });
+  const cods = cgCods(itens), lst = Object.values(tot).sort((a,b)=>a.loja.localeCompare(b.loja) || a.nome.localeCompare(b.nome));
+  const soma = c => lst.reduce((a,t)=>a+(t[c]||0),0), totL = t => cods.reduce((a,c)=>a+(t[c]||0),0);
+  $('cgTotais').innerHTML = lst.length ? `<table class="cg-tot"><thead><tr><th>Gerente</th><th>Loja</th>${cods.map(c=>`<th class="n">${esc(cgNome(c))}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${
     lst.map(t=>`<tr class="lnk" data-cgloja="${esc(t.loja)}" title="Abrir a escala da ${esc(t.loja)}"><td>${esc(t.nome)}</td><td>${esc(t.loja)}</td>${cods.map(c=>`<td class="n">${t[c]||'—'}</td>`).join('')}<td class="n tot">${totL(t)}</td></tr>`).join('')
   }</tbody><tfoot><tr><td colspan="2">${lst.length} ${lst.length===1?'gerente':'gerentes'}</td>${cods.map(c=>`<td class="n">${soma(c)}</td>`).join('')}<td class="n">${cods.reduce((a,c)=>a+soma(c),0)}</td></tr></tfoot></table>` : '<div class="vazio">Nenhuma folga de gerente nas escalas salvas deste mês.</div>';
   const lojasCom = new Set(itens.map(i=>i.loja)), sem = (CG_DADOS.semEscala||[]).filter(l=>!filtro || l===filtro).filter(l=>!(S && S.mes===mes && l===S.loja && !SOMENTE_LEITURA));
@@ -5903,9 +6022,17 @@ $('fInicio').addEventListener('change', e=>{
   aplicarPainel(p); salvarPainelLocal(); if(typeof salvarPainelRemoto==='function') salvarPainelRemoto(PAINEL);
   render(true);
 });
-$('pdTipo').innerHTML = Object.entries(PEDIDOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+// 5.8.0: só os tipos de pedido cujo código está ligado (Dayoff, CO e hora extra ligam/desligam na engrenagem)
+const pedidoAtivo = k => !['DAY','CO','HEA','HEI','HEF'].includes(k) || codAtivo(k);
+function renderTiposPedido(){
+  const sel = $('pdTipo'); if(!sel) return; const v = sel.value;
+  sel.innerHTML = Object.entries(PEDIDOS).filter(([k])=>pedidoAtivo(k)).map(([k,t])=>`<option value="${k}">${t}</option>`).join('');
+  if(v && pedidoAtivo(v)) sel.value = v;
+}
+renderTiposPedido();
 $('pdAdd').addEventListener('click', ()=>{
   const pid = $('pdPessoa').value, tipo = $('pdTipo').value, dias = lerDias($('pdDias').value, diasDoMes().length);
+  if(!pedidoAtivo(tipo)){ toast(`${PEDIDOS[tipo]}: desligado nas Configurações`); return; }
   if(!pid){ toast('Escolha o colaborador'); return; } if(!dias.length){ toast('Informe o(s) dia(s)'); return; }
   // 5.7.1: dia de shopping fechado já é folga de todos e fica bloqueado: não entra em pedido
   const fech = dias.filter(d=>diaFechado(d));
@@ -5918,8 +6045,9 @@ function addPorTexto(){
   const txt = $('pdTexto').value.trim(); if(!txt) return;
   const r = interpretarPedido(txt);
   if(!r.p){ toast('Não encontrei o colaborador no texto'); return; }
-  if(!r.tipo){ toast('Diga o que é: folga, dayoff, compensação, abertura, intermediário, fechamento ou trabalhar'); return; }
+  if(!r.tipo){ toast('Diga o que é: folga, compensação, abertura, intermediário, fechamento ou trabalhar'); return; }
   if(!r.dias.length){ toast('Informe o dia (ex.: dia 3, ou 3 a 5)'); return; }
+  if(!pedidoAtivo(r.tipo)){ toast(`${PEDIDOS[r.tipo]}: desligado nas Configurações`); return; }
   const fx = r.dias.filter(d=>diaFechado(d));
   if(fx.length===r.dias.length){ toast(`Pedido não entrou: ${txtFechado(fx)}. Escolha outro dia.`); return; }
   if(addPedido(r.p.id, r.tipo, r.dias, '')===null) return;
@@ -6064,6 +6192,7 @@ function pintar(td){
   const id = td.dataset.id, d = +td.dataset.d;
   const fx = diaFechado(d);
   if(fx){ if(!AVISO_FECHADO){ AVISO_FECHADO = true; setTimeout(()=>{ AVISO_FECHADO = false; }, 1500); toast(`Dia ${d}: shopping fechado (${fx.fechado}). Dia bloqueado: fica anulado na grade para todos.`); } return; }
+  if(pincel && !codAtivo(pincel)){ toast('Esse código foi desligado nas Configurações'); pintando = false; return; }
   let cod = pincel;
   if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : 'HE'+turnoHE); }
   if(g(id,d)===cod) return;
@@ -6256,6 +6385,7 @@ const CSS_ORIGINAL = new WeakMap();
 function aplicarPaleta(nome){
   const mapa = PALETAS[nome] || null;
   document.querySelectorAll('style').forEach(st=>{
+    if(st.id==='codExtraCss') return;    // cores escolhidas pelo RH nos códigos da grade: a paleta não mexe
     if(!CSS_ORIGINAL.has(st)) CSS_ORIGINAL.set(st, st.textContent);
     const orig = CSS_ORIGINAL.get(st);
     const novo = !mapa ? orig : orig.replace(/#[0-9a-fA-F]{6}\b|(rgba?\(\s*)(255\s*,\s*\d+\s*,\s*\d+)/g, (m, pre, rgb) => {
@@ -6453,7 +6583,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
