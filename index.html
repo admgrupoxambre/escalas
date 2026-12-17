@@ -225,6 +225,17 @@ table.grade td.per-ini.per-fim{box-shadow:inset 3px 0 0 #FF641C,inset -3px 0 0 #
 .alerta{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px;background:#FDECEC;color:#7d1a1a;font-size:13px}
 .alerta.av{background:#FEF6E7;color:var(--gx-warning)}
 .alerta.in{background:var(--gx-bg);color:var(--gx-muted)}
+.alerta.vir .vir-ok,.alerta.vir .vir-er{color:var(--gx-text);font-weight:700}
+.alerta.vir .vir-er{text-decoration:underline wavy #DC2626;text-underline-offset:3px}
+/* 5.10.0: alarme discreto de dias seguidos (no meio da tela, sem fundo escuro, some sozinho) */
+.alarme-seq{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);z-index:90;display:flex;gap:12px;align-items:flex-start;width:min(440px,calc(100vw - 32px));padding:14px 14px 14px 16px;border-radius:16px;background:var(--gx-surface);color:var(--gx-text);border:1px solid var(--gx-border);border-left:5px solid #B45309;box-shadow:0 18px 50px rgba(0,0,0,.22);font-size:13.5px;line-height:1.5;opacity:0;transition:opacity .2s,transform .2s}
+.alarme-seq.on{opacity:1;transform:translate(-50%,-50%)}
+.alarme-seq[hidden]{display:none}
+.alarme-seq .al-ic{flex:none;width:26px;height:26px;border-radius:50%;background:#B45309;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800}
+.alarme-seq .al-t{display:block;margin-bottom:2px;font-size:14px}
+.alarme-seq .al-x{flex:none;margin-left:auto;border:0;background:none;color:var(--gx-muted);font-size:15px;cursor:pointer;padding:2px 4px;border-radius:6px}
+.alarme-seq .al-x:hover{color:var(--gx-text)}
+@media (prefers-reduced-motion: reduce){.alarme-seq{transition:none}}
 .rodape{max-width:1600px;margin:0 auto;padding:8px 32px 32px;color:var(--gx-muted);font-size:12px;line-height:1.6}
 .rodape b{color:var(--gx-text)}
 .alerta b{font-weight:700}
@@ -1562,7 +1573,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
   <div class="grid2">
     <section class="card" id="cardAlertas">
       <h2>Alertas <span class="tag" id="tagAlertas">0</span></h2>
-      <div class="alertas" id="alertas"></div>
+      <div class="alertas" id="alertas" tabindex="0" role="region" aria-label="Alertas da escala"></div>
     </section>
     <section class="card" id="cardAjuda" role="dialog" aria-modal="true" aria-label="Regras e códigos" aria-hidden="true">
       <button class="btn fant peq gav-fechar" id="ajudaFechar" aria-label="Fechar">✕</button>
@@ -1607,6 +1618,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
   <div class="cfg-corpo" id="cfgCorpo"></div>
   <footer class="cfg-rodape"><button class="btn" type="button" id="cfgCancelar">Cancelar</button><button class="btn prim" type="button" id="cfgSalvar">Salvar</button></footer>
 </section>
+<div class="alarme-seq" id="alarmeSeq" role="alert" hidden><span class="al-ic" aria-hidden="true">!</span><div><b class="al-t">Passou do limite de dias seguidos</b><div id="alarmeTxt"></div></div><button type="button" class="al-x" id="alarmeFechar" aria-label="Fechar aviso">✕</button></div>
 
 <script src="config.js" onerror="window.ESCALA_API=''"></script>
 <script>
@@ -4509,6 +4521,82 @@ function diasEstendidos(p, dias){
   return out;
 }
 
+// 5.10.0: virada de mês. Dias seguidos de trabalho com que a pessoa chega ao dia 1º (fim da escala do mês anterior).
+// trabalhou(c) diz o que conta como dia trabalhado (padrão: na loja, inclusive hora extra na folga). Sem a escala do
+// mês anterior (ou a pessoa não estava nela) devolve 0: não dá para contar.
+const SEQ_ANT_CACHE = new WeakMap();
+function seqAnterior(p, trabalhou){
+  const padrao = !trabalhou; trabalhou = trabalhou || naLoja;
+  if(!S || !S.mes) return 0;
+  const eA = estadoVizinho(S.loja, mesDelta(S.mes,-1)), id = idNoVizinho(eA, p);
+  if(!id || !eA.grade || !eA.grade[id]) return 0;
+  if(padrao){ const cm = SEQ_ANT_CACHE.get(eA); if(cm && (id+'|'+S.mes) in cm) return cm[id+'|'+S.mes]; }
+  const k = contarSeqAnt(eA, id, trabalhou);
+  if(padrao){ const cm = SEQ_ANT_CACHE.get(eA) || {}; cm[id+'|'+S.mes] = k; SEQ_ANT_CACHE.set(eA, cm); }
+  return k;
+}
+function contarSeqAnt(eA, id, trabalhou){
+  const [y,m] = mesDelta(S.mes,-1).split('-').map(Number), n = new Date(y,m,0).getDate();
+  let k = 0;
+  for(let d=n; d>=1; d--){
+    const x = infoDia(y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'));
+    let c = eA.grade[id][d] || ''; if(c && x.fechado && !isNeutro(c)) c = 'SF';
+    if(c && trabalhou(c)) k++; else break;
+  }
+  return k;
+}
+// trechos de dias seguidos acima do máximo (5 na 5x2, 6 na 6x1), contando o fim do mês anterior
+function trechosLongos(p){
+  if(!S || !S.mes || !p) return [];
+  const dias = diasDoMes(), ext = diasEstendidos(p, dias).filter(it=>it.fora!=='prox'), out = [];
+  let run = [];
+  const fecha = () => { if(run.length){ const mx = Math.min(...run.map(it=>REG[it.x.reg].maxSeq)); if(run.length > mx && run.some(it=>!it.fora)) out.push({ini:run[0].x, fim:run[run.length-1].x, n:run.length, mx, antes:run.filter(it=>it.fora).length, dias:run.filter(it=>!it.fora).map(it=>it.x.d), excede:run[mx].x}); } run = []; };
+  for(const it of ext){ if(naLoja(it.c)) run.push(it); else fecha(); }
+  fecha();
+  return out;
+}
+
+// aviso (informativo) de quem chega ao dia 1º com dias seguidos do mês anterior e até que dia precisa folgar
+function avisoVirada(){
+  if(!S || !S.equipe.length) return '';
+  const dias = diasDoMes(), mA = mesDelta(S.mes,-1), lis = [];
+  for(const p of S.equipe){
+    const k = seqAnterior(p); if(!k) continue;
+    const mx = REG[XP(p, dias[0]).reg].maxSeq, margem = mx - k; if(margem > 2) continue;
+    // primeira folga (ou ausência) do mês
+    const f = dias.find(x=>!naLoja(g(p.id,x.d))), ate = Math.max(1, margem + 1);
+    const ok = f && f.d <= ate;
+    lis.push(`<b>${esc(p.nome)}</b>: ${k} dia${k===1?'':'s'} seguido${k===1?'':'s'} no fim de ${MESES[+mA.slice(5)-1]} → ${margem<=0 ? 'folga já no dia 1º' : `pode trabalhar até o dia ${margem}, folga até o dia ${ate}`} ${ok ? '<span class="vir-ok">✓</span>' : '<span class="vir-er">✕ ainda não</span>'}`);
+  }
+  if(!lis.length) return '';
+  return `<div class="alerta in vir"><span class="ic">i</span><span>Virada de mês (a escala conta os dias trabalhados no fim do mês anterior; máximo de ${REG['5x2'].maxSeq} seguidos na 5x2):<br>${lis.join('<br>')}</span></div>`;
+}
+// 5.10.0: alarme discreto no meio da tela quando uma edição manual deixa alguém acima do máximo de dias seguidos
+const TOCADOS = {}; let tAlarme = null, tAlarmeFecha = null;
+function tocou(id, d){ (TOCADOS[id] = TOCADOS[id] || new Set()).add(d); clearTimeout(tAlarme); tAlarme = setTimeout(checarAlarme, 450); }
+function checarAlarme(){
+  if(pintando){ tAlarme = setTimeout(checarAlarme, 300); return; }
+  const ids = Object.keys(TOCADOS); if(!ids.length || !S) return;
+  const msgs = [];
+  for(const id of ids){
+    const ds = [...TOCADOS[id]]; delete TOCADOS[id];
+    const p = S.equipe.find(q=>q.id===id); if(!p) continue;
+    // o trecho longo tem um dia mexido, ou a folga foi lançada logo depois dele (tarde demais)
+    const t = trechosLongos(p).find(t=>ds.some(d=>t.dias.includes(d) || (t.dias.length && d===t.dias[t.dias.length-1]+1)));
+    if(!t) continue;
+    const mA = mesDelta(S.mes,-1), nomeMesA = MESES[+mA.slice(5)-1];
+    msgs.push(`<b>${esc(p.nome)}</b> fica <b>${t.n} dias seguidos</b> trabalhando (${dm(t.ini)} a ${dm(t.fim)}${t.antes ? `, contando ${t.antes} dia${t.antes===1?'':'s'} do fim de ${nomeMesA}` : ''}). O máximo é <b>${t.mx}</b>: a folga precisa cair até ${t.excede.iso.startsWith(S.mes) ? 'o dia ' + t.excede.d : dm(t.excede)}.`);
+  }
+  if(msgs.length) mostrarAlarme(msgs);
+}
+function mostrarAlarme(msgs){
+  const el = $('alarmeSeq'); if(!el) return;
+  $('alarmeTxt').innerHTML = msgs.slice(0,3).join('<br>') + (msgs.length>3 ? `<br>e mais ${msgs.length-3}.` : '');
+  el.hidden = false; el.classList.remove('sai'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(tAlarmeFecha); tAlarmeFecha = setTimeout(fecharAlarme, 9000);
+}
+function fecharAlarme(){ const el = $('alarmeSeq'); if(!el || el.hidden) return; el.classList.remove('on'); clearTimeout(tAlarmeFecha); el.hidden = true; }
+
 /* ================= Jornada individual ================= */
 function jornadaPessoa(p, dias){
   const ext = diasEstendidos(p, dias), probs = [];
@@ -4593,7 +4681,7 @@ function contaDia(x){
   for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(comoFO(v)) c.off.push(p); }
   return c;
 }
-function seqOkMes(p){ let run = 0; for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } else run = 0; } return true; }
+function seqOkMes(p){ let run = seqAnterior(p); for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } else run = 0; } return true; }
 function travadoPedido(p, d){ return (S.pedidos||[]).some(pd=>pd.pid===p.id && pd.dias.includes(d)); }
 function minimosOk(x, c){
   const P = S.p;
@@ -5066,7 +5154,9 @@ function gerar(){
   const ordem = [...S.equipe].sort((a,b)=> (ehLider(b)-ehLider(a)));
   const folgaGer = c => comoFO(c) || (heEhDescansoNoGerador() && isHE(c));   // EF (lançada à mão) já é a folga da semana
   const descGer = c => isFora(c) || (heEhDescansoNoGerador() && isHE(c));
-  const ultimaFolga = (p,d) => { for(let k=d-1;k>=1;k--){ const c = g(p.id,k); if(descGer(c)) return k; } return 0; };
+  // 5.10.0: sem folga no mês antes do dia d, a última folga foi no mês anterior (quem trabalhou do dia 27 ao 31 tem a última folga no "dia -5")
+  const SEQ_ANT = {}; S.equipe.forEach(p=>{ SEQ_ANT[p.id] = seqAnterior(p, c=>!descGer(c)); });
+  const ultimaFolga = (p,d) => { for(let k=d-1;k>=1;k--){ const c = g(p.id,k); if(descGer(c)) return k; } return -(SEQ_ANT[p.id]||0); };
   dias.forEach(x=>{ gFolga[x.d] = S.equipe.filter(p=>ehLider(p) && isFolga(g(p.id,x.d))).length; });
   const marcar = (p,d) => { setAuto(p.id,d,'FO'); offCount[d]++; if(ehLider(p)){ liderOff[d]++; gFolga[d]++; } if(CHAVE.includes(p.cargo)) chaveOff[d]++; };
   const desmarcar = (p,d) => { setG(p.id,d,''); offCount[d]--; if(ehLider(p)){ liderOff[d]--; gFolga[d]--; } if(CHAVE.includes(p.cargo)) chaveOff[d]--; };
@@ -5181,13 +5271,13 @@ function gerar(){
 
   // correção: se algum trecho passar do máximo de dias seguidos (comum na virada 6x1 → 5x2), insere a folga que falta
   for(const p of ordem){
-    let run = [];
+    let run = Array.from({length: SEQ_ANT[p.id]||0}, (_,i)=>({d: -i, ant:true}));   // 5.10.0: dias seguidos do fim do mês anterior
     for(const x of dias){
       const c = g(p.id,x.d);
       if(descGer(c)){ run = []; continue; }
       run.push(x);
       if(run.length > REG[XP(p,x).reg].maxSeq){
-        const cand = run.filter(y=>livre(p,y.d));
+        const cand = run.filter(y=>!y.ant && livre(p,y.d));
         if(!cand.length) continue;
         const custo = y => (y.dom?(domCheio(y.d)?2000:40):0) + offCount[y.d]*10 + (ehLider(p) && nLider - liderOff[y.d] <= 2 ? 400 : 0) + (ehLider(p) && !y.dom && gFolga[y.d]>0 ? 1500 : 0);
         cand.sort((a,b)=> custo(a) - custo(b) || b.d-a.d);
@@ -5214,7 +5304,7 @@ function gerar(){
   // troca de folgas entre dias da mesma semana para sempre ter 2 líderes (abertura e fechamento)
   const fechadoDia = d => { const x = dias[d-1]; return !x || !!x.fechado; };
   const lidTrab = d => S.equipe.filter(q=>ehLider(q) && !isFora(g(q.id,d)) && !isHE(g(q.id,d))).length;
-  const seqOk = p => { let run = 0; for(const x of dias){ const c = g(p.id,x.d); if(descGer(c)){ run = 0; continue; } run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } return true; };
+  const seqOk = p => { let run = SEQ_ANT[p.id]||0; for(const x of dias){ const c = g(p.id,x.d); if(descGer(c)){ run = 0; continue; } run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } return true; };
   if(nLider >= 2) for(const x of dias){
     if(x.dom || fechadoDia(x.d)) continue;
     let guarda = 0;
@@ -5796,6 +5886,7 @@ function renderCorpo(semCarimbo){
   const al = V.alertas;
   $('tagAlertas').textContent = al.length;
   let ah = al.length ? al.map(a=>`<div class="alerta ${a.tipo==='av'?'av':''}"><span class="ic">${a.tipo==='av'?'!':'✕'}</span><span>${a.txt}</span></div>`).join('') : (S.equipe.length ? '<div class="tudo-ok">✓ Nenhuma inconsistência na escala preenchida.</div>' : '<div class="vazio">Os alertas aparecem quando a equipe e a escala forem preenchidas.</div>');
+  ah += avisoVirada();
   if(V.parciais.length && S.equipe.length) ah += `<div class="alerta in"><span class="ic">i</span><span>Semana(s) ${V.parciais.map(w=>w.ini+'–'+w.fim).join(' e ')} começam ou terminam fora do mês: confira as folgas, os dias seguidos e os domingos junto com a escala do mês vizinho.</span></div>`;
   $('alertas').innerHTML = ah;
 
@@ -6389,7 +6480,7 @@ function pintar(td){
   let cod = pincel;
   if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : 'HE'+turnoHE); }
   if(g(id,d)===cod) return;
-  origem('Edição na grade'); setG(id,d,cod); agendarRender();
+  origem('Edição na grade'); setG(id,d,cod); agendarRender(); tocou(id, d);
 }
 const wrap = $('gradeWrap');
 wrap.addEventListener('mousedown', e=>{ const td=e.target.closest('td.cel'); if(!td) return; e.preventDefault(); pintando=true; pintar(td); });
@@ -6420,6 +6511,8 @@ document.addEventListener('keydown', e=>{
   const sent = document.createElement('div'); sent.style.height='1px'; be.parentNode.insertBefore(sent, be);
   new IntersectionObserver(([en])=>be.classList.toggle('grudada', !en.isIntersecting && en.boundingClientRect.top<0), {rootMargin:'-' + ((document.querySelector('.topo')||{}).offsetHeight + 4 || 76) + 'px 0px 0px 0px'}).observe(sent);
 })();
+$('alarmeFechar').addEventListener('click', fecharAlarme);
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('alarmeSeq').hidden) fecharAlarme(); });
 wrap.addEventListener('touchstart', e=>{ const td=e.target.closest('td.cel'); if(td) pintar(td); }, {passive:true});
 wrap.addEventListener('click', e=>{
   const th = e.target.closest('th[data-dia]'); if(!th) return;
@@ -6776,7 +6869,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, compararVersao, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
