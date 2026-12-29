@@ -1588,6 +1588,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
       <h3>Quadro de colaboradores <span class="tag">automático</span></h3>
       <div class="dica" style="margin:0 0 10px">O banco lê o quadro sozinho a cada 15 minutos. Quando o arquivo muda, a base é atualizada e quem foi admitido, desligado, transferido, mudou de cargo, entrou de férias ou foi afastado vira aviso para o RH, o supervisor e o gerente da loja (com o que acertar na escala). Cole o link da <b>pasta</b> onde o quadro do mês é salvo (recomendado: o quadro do mês seguinte é achado sozinho) ou do arquivo.</div>
       <div id="qdStatus" class="qd-status">Carregando a situação do quadro…</div>
+      <div id="qdAno" class="qd-status" style="margin-top:10px"></div>
       <div class="linha" style="margin-top:10px;align-items:flex-end">
         <div class="campo" style="flex:1 1 320px"><label for="qdLink">Link da pasta (ou do arquivo) do quadro</label><input id="qdLink" placeholder="https://drive.google.com/drive/folders/..." autocomplete="off"></div>
         <button class="btn prim" id="qdSalvar" type="button">Salvar e ler</button>
@@ -1658,6 +1659,9 @@ let SOMENTE_LEITURA = false, ESCALA_NO_PORTAL = null;   // SOU_SUP vem do api_mo
 /* ================= Configuração ================= */
 function hcSalvo(){ try{ const r = localStorage.getItem('xambre.escala5x2.headcount'); return r ? JSON.parse(r) : null; }catch(e){ return null; } }
 let HC = (window.HEADCOUNT && window.HEADCOUNT.meses) ? window.HEADCOUNT : hcSalvo();
+// 5.14.0: último mês do quadro em uso ('' = todos). O banco informa: enquanto o RH não ativa o quadro do ano novo, os meses
+// dele não valem (ex.: janeiro/2027 usa a equipe de dezembro/2026), mesmo que o arquivo carregado aqui já os traga.
+let QUADRO_ATE = '';
 const LOJAS_PADRAO = ['AFEET 008','AFEET 009','AFEET 027','AFEET 043','AFEET 049','AFEET 076','AFEET 090','AFEET 093','AFEET 106','AFEET 126','AFEET 163','AFEET 166','AFEET 169','AFEET 188','AFEET 203','AFEET 204','AWK 03','AWK 12','AWK 13','AWK 16','AWK 18','AWK 25','AWK 36','AWK 40','AWK 48','AWK 53','AWK 57','AWK 63','AWK 64','AWK 65','AWK 69','AWK 89'];
 // lojas do quadro + as incluídas à mão na engrenagem − as desativadas lá (cadastro das lojas)
 function calcLojas(){
@@ -1922,11 +1926,19 @@ function mesmaPessoa(a, b){
 }
 function hcDoMes(mes){
   if(!HC) return null;
-  const ks = Object.keys(HC.meses).sort();
-  const k = HC.meses[mes] ? mes : ([...ks].reverse().find(x=>x<=mes) || ks[ks.length-1]);
+  const ks = Object.keys(HC.meses).sort().filter(x=>!QUADRO_ATE || x<=QUADRO_ATE);
+  const k = ks.includes(mes) ? mes : ([...ks].reverse().find(x=>x<=mes) || ks[ks.length-1]);
   return k ? {mes:k, lojas:HC.meses[k]} : null;
 }
-function hcLoja(loja, mes){ const h = hcDoMes(mes); return h && h.lojas[loja] ? Object.assign({mesFonte:h.mes}, h.lojas[loja]) : null; }
+function hcLoja(loja, mes){
+  const h = hcDoMes(mes); if(!h || !h.lojas[loja]) return null;
+  const d = Object.assign({mesFonte:h.mes}, h.lojas[loja]);
+  // mês sem aba no quadro (usa a do último mês em uso): quem saiu antes de o mês começar não entra na equipe
+  if(h.mes < mes){ const ini = mes + '-01';
+    const saiu = q => (q.aviso && q.aviso < ini) || (d.desligados||[]).some(x=>x.data && x.data < ini && mesmaPessoa(x.nome, q.nome));
+    d.equipe = (d.equipe||[]).filter(q=>!saiu(q)); }
+  return d;
+}
 const NOME_MES = k => { const [y,m] = k.split('-').map(Number); return MESES[m-1]+' '+y; };
 // 5.11.0: o motivo do desligamento vem do quadro ("Pedido: 23/12" → pediu demissão em 23/12); a data é o último dia na escala
 function textoDeslig(q){
@@ -2221,7 +2233,7 @@ async function api(acao, dados){
   if((window.__VER_COMO || window.__SO_CONSULTA) && !/^(base\.get|escala\.get|escalas\.listar|acessos\.listar|fluxo\.get|vendas\.get|fluxo\.atualizar|alter\.status|escala\.historico|escala\.versao|alteracoes\.buscar|folgas\.gerentes|lojas\.get|regras\.get|salarios\.get|notif\.get)$/.test(acao))
     throw new Error(window.__VER_COMO ? 'Modo "Ver como": só consulta, nada é gravado. Volte à visão do RH para alterar.' : 'Seu acesso é só de consulta: nada é gravado. Fale com o RH se precisar alterar.');
   // limite de tempo: nenhuma tela fica esperando para sempre. As rotinas que leem pastas ou a AlterVision levam minutos.
-  const LONGAS = ['quadro.ler','quadro.config','fluxo.atualizar','vendas.atualizar','manad.atualizar','alter.diag','alter.config','acessos.importar','base.set','folgas.gerentes','alteracoes.buscar'];
+  const LONGAS = ['quadro.ler','quadro.config','quadro.ano','quadro.desfazer','fluxo.atualizar','vendas.atualizar','manad.atualizar','alter.diag','alter.config','acessos.importar','base.set','folgas.gerentes','alteracoes.buscar'];
   const limite = window.__API_TIMEOUT_MS || (LONGAS.includes(acao) ? 6*60*1000 : (acao==='login' ? 30*1000 : 45*1000));   // login: 30 s, com uma nova tentativa
   const ctl = typeof AbortController==='function' ? new AbortController() : null, tm = ctl ? setTimeout(()=>ctl.abort(), limite) : null;
   let r;
@@ -2320,6 +2332,7 @@ async function entrar(){
   nuvem('Conectando ao banco do portal…');
   try{
     const b = await api('base.get');
+    QUADRO_ATE = b.quadroAte || '';
     HC = b.base || null;
     await carregarRegrasRemoto();
     await carregarPainelRemoto();
@@ -3038,6 +3051,7 @@ let BASE_EM_VISTA = 0;
 async function recarregarBase(){
   try{
     const b = await api('base.get'); if(!b.base) return;
+    QUADRO_ATE = b.quadroAte || '';
     HC = b.base;
     aplicarQuadroAuto();   // a escala aberta recebe a mudança na hora (mesmas condições de quando abre)
     if(SOU_RH && !VER_COMO){ try{ localStorage.setItem('xambre.escala5x2.headcount', JSON.stringify(HC)); }catch(e){} }
@@ -3057,7 +3071,38 @@ async function carregarQuadroAuto(){
   box.innerHTML = (u ? `${chip('ok','lido')} <b><a href="${link}" target="_blank" rel="noopener">${esc(u.nome)}</a></b>${origem}<br><span class="nuvem">Arquivo alterado em ${qd(u.modificado)} · lido em ${qd(st.lidoEm)} · conferido em ${qd(st.checadoEm)} (a cada 15 min) · ${u.mudancas} mudança(s) na última leitura</span>`
       : `${chip('at','ainda não lido')} <span class="nuvem">Cole o link da pasta do quadro e clique em "Salvar e ler".</span>`)
     + (st.erro ? `<br>${chip('er','erro')} ${esc(st.erro)}` : '');
+  renderQuadroAno(st);
   $('qdMud').innerHTML = st.mudancas.length ? `<div class="tabela-rolar"><table class="ped"><thead><tr><th>Quando</th><th>Mês</th><th>Loja</th><th>Mudança</th><th>Colaborador</th><th>Detalhe</th></tr></thead><tbody>${st.mudancas.map(m=>`<tr><td class="nuvem">${qd(m.quando)}</td><td>${esc(m.mes)}</td><td><b>${esc(m.loja)}</b></td><td>${chip(...(TIPO_QD[m.tipo]||['ne',m.tipo]))}</td><td>${esc(m.nome)}</td><td>${esc(m.detalhe)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="dica" style="margin:0">Nenhuma mudança registrada ainda.</div>';
+}
+// 5.14.0: quadro do ano novo só vale depois que o RH ativa; até lá, janeiro em diante usa a equipe de dezembro
+function renderQuadroAno(st){
+  const qa = $('qdAno'); if(!qa) return;
+  const qd = t => t ? new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—';
+  const ate = st.quadroAte || '', df = st.desfeito;
+  if(ate){
+    const ano = +ate.slice(0,4) + 1;
+    qa.innerHTML = `${chip('at','Quadro ' + ano + ' não ativo')} <span class="nuvem">As abas de ${ano} do quadro ainda não valem: de ${NOME_MES(ano + '-01')} em diante, as lojas veem a equipe de ${NOME_MES(ate)}. Quando o quadro de ${ano} estiver pronto, clique em "Ativar Quadro ${ano}".</span>`
+      + (df ? `<br><span class="nuvem">Mudanças do quadro de ${ano} desfeitas em ${qd(df.em)} (o que mudou desde ${qd(df.desde)}): ${df.voltaram} escala(s) voltaram à situação de antes, ${df.ajustadas} grade(s) em rascunho acertadas, ${df.avisos} aviso(s) retirados.</span>` : '')
+      + `<div class="linha" style="margin-top:8px"><button class="btn prim" id="qdAtivar" type="button" data-ativo="1" data-ano="${ano}">Ativar Quadro ${ano}</button><button class="btn" id="qdDesfazer" type="button" data-ano="${ano}">Desfazer o que o Quadro ${ano} mudou</button></div>`;
+  } else {
+    qa.innerHTML = `${chip('ok','todas as abas do quadro em uso')} <span class="nuvem">O quadro do ano novo está ativo.</span><div class="linha" style="margin-top:8px"><button class="btn" id="qdAtivar" type="button" data-ativo="0">Voltar a usar só até dezembro de 2026</button></div>`;
+  }
+}
+async function quadroAnoAcao(bt){
+  const ano = bt.dataset.ano || '', des = bt.id==='qdDesfazer', ativo = bt.dataset.ativo==='1';
+  const ok = des ? await confirmar('Desfazer o Quadro ' + ano, 'A base volta ao quadro do ano em uso; as escalas que o quadro de ' + ano + ' reabriu voltam à situação e à versão de antes; quem entrou pelo quadro de ' + ano + ' sai das grades em rascunho e quem saiu por ele volta; os avisos dele são retirados.', 'Desfazer')
+    : ativo ? await confirmar('Ativar o Quadro ' + ano, 'As abas de ' + ano + ' do quadro passam a valer para todas as lojas (janeiro deixa de usar a equipe de dezembro). Quem entrou, saiu ou mudou vira aviso, como em qualquer mudança do quadro.', 'Ativar')
+    : await confirmar('Usar só até dezembro de 2026', 'As abas de 2027 do quadro deixam de valer: janeiro em diante volta a usar a equipe de dezembro.', 'Confirmar');
+  if(!ok) return;
+  const bs = ['qdAtivar','qdDesfazer','qdSalvar','qdLer'].map($).filter(Boolean); bs.forEach(b=>{ b.disabled = true; });
+  $('qdStatus').textContent = 'Lendo o quadro… (pode levar 1 minuto)';
+  try{
+    const r = des ? await api('quadro.desfazer') : await api('quadro.ano', {ativo});
+    if(des){ const d = r.desfeito || {}; toast('Quadro ' + ano + ' desfeito: ' + (d.voltaram||[]).length + ' escala(s) voltaram, ' + (d.ajustadas||[]).length + ' grade(s) acertadas'); }
+    else toast(ativo ? 'Quadro ' + ano + ' ativado' : 'Quadro em uso até dezembro de 2026');
+    await recarregarBase();
+  }catch(e){ toast(e.message); }
+  finally{ bs.forEach(b=>{ b.disabled = false; }); carregarQuadroAuto(); }
 }
 async function lerQuadroAgora(link){
   const bs = [$('qdSalvar'), $('qdLer')]; bs.forEach(b=>{ if(b) b.disabled = true; });
@@ -3072,6 +3117,7 @@ async function lerQuadroAgora(link){
 }
 document.addEventListener('click', e=>{
   if(e.target.closest('#qdLer')) lerQuadroAgora();
+  else if(e.target.closest('#qdAtivar, #qdDesfazer')) quadroAnoAcao(e.target.closest('#qdAtivar, #qdDesfazer'));
   else if(e.target.closest('#qdSalvar')){ const l = $('qdLink').value.trim(); if(!l){ toast('Cole o link da pasta ou do arquivo do quadro'); return; } lerQuadroAgora(l); }
 });
 
@@ -5662,7 +5708,7 @@ function renderSync(){
   if(ehTeste(S.loja)){ fonte.textContent = ''; box.innerHTML = '<div class="sync ne"><span>i</span><span class="t"><b>Loja Teste:</b> equipe de simulação, montada no quadro "Cenário da Loja Teste" ou aqui embaixo (nome, cargo, sexo e turno). Não vem do quadro de colaboradores.</span></div>'; return; }
   if(!HC){ fonte.textContent = ''; box.innerHTML = '<div class="sync ne"><span>i</span><span class="t">Base do quadro não carregada. Use <b>Carregar base do quadro</b>, no topo, para a equipe vir do quadro, ou cadastre a equipe aqui.</span></div>'; return; }
   const hc = hcLoja(S.loja, S.mes);
-  fonte.textContent = `Fonte: ${HC.fonte} · aba ${hc ? NOME_MES(hc.mesFonte) : '—'} · atualizado em ${HC.gerado_em}`;
+  fonte.textContent = `Fonte: ${HC.fonte} · aba ${hc ? NOME_MES(hc.mesFonte) : '—'} · atualizado em ${HC.gerado_em}` + (hc && hc.mesFonte < S.mes ? ` · ${NOME_MES(S.mes)} ainda sem quadro próprio: vale a equipe de ${NOME_MES(hc.mesFonte)}` : '');
   if(!hc){ box.innerHTML = '<div class="sync ne"><span>i</span><span class="t">Esta loja não aparece no quadro do mês.</span></div>'; return; }
   const D = diffQuadro();
   const itens = [];
@@ -7021,7 +7067,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, lerQuadroAba(L, ano, aba){ MES_ABA = aba; try{ return lerMesQuadro(L, ano); } finally { MES_ABA = 0; } }, textoDeslig, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, addPedido, travarTercasGer, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, hcLoja, mesmaPessoa, get QUADRO_ATE(){ return QUADRO_ATE; }, set QUADRO_ATE(v){ QUADRO_ATE = v; }, lerQuadroAba(L, ano, aba){ MES_ABA = aba; try{ return lerMesQuadro(L, ano); } finally { MES_ABA = 0; } }, textoDeslig, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, addPedido, travarTercasGer, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
