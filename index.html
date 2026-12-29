@@ -72,6 +72,11 @@ main{max-width:1600px;margin:0 auto;padding:24px 32px 32px;display:flex;flex-dir
 
 /* Equipe */
 table.eq{width:100%;border-collapse:collapse}
+/* 5.13.0: Loja Teste */
+.lt-rot{font-size:13px;font-weight:600;color:var(--gx-text);margin-bottom:8px}
+.lt-pre{display:flex;flex-wrap:wrap;gap:8px}
+.lt-qtd .campo{width:104px}
+.lt-qtd .campo input{width:100%}
 /* 5.12.0: no celular a tabela da equipe rola dentro do quadro (texto longo do quadro não alarga a página) */
 #equipeBox{max-width:100%;overflow-x:auto}
 table.eq td.qobs{overflow-wrap:anywhere}
@@ -1398,6 +1403,21 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
     <div style="overflow-x:auto"><table class="an" id="analise"></table></div>
   </section>
 
+  <section class="card" id="cardTeste" style="display:none">
+    <h2>Cenário da Loja Teste <span class="tag">só RH · só neste computador</span></h2>
+    <div class="dica" style="margin:-8px 0 12px">Monte uma equipe hipotética e veja a escala com as mesmas regras e a mesma sugestão das lojas reais. Nada daqui vai para o portal: não é enviado, não aparece para as lojas, supervisores e operações, nem na visão geral ou nos relatórios.</div>
+    <div class="lt-rot">Cenários prontos (montam a equipe e já geram a escala):</div>
+    <div class="lt-pre" id="ltPresets"></div>
+    <div class="lt-rot" style="margin-top:14px">Ou escolha as quantidades:</div>
+    <div class="ped-form lt-qtd" id="ltQtd"></div>
+    <div class="ped-form" style="margin-top:10px">
+      <div class="campo" style="width:220px"><label for="ltSexo">Sexo da equipe</label><select id="ltSexo"><option value="alt">Alternado (homem, mulher...)</option><option value="M">Todos homens</option><option value="F">Todas mulheres</option></select></div>
+      <div class="campo" style="width:240px"><label for="ltCidade">Cidade (feriados municipais)</label><select id="ltCidade"></select></div>
+      <button class="btn prim" id="ltMontar" type="button">Montar equipe e gerar a escala</button>
+    </div>
+    <div class="dica" id="ltResumo" style="margin-top:10px"></div>
+  </section>
+
   <section class="card" id="cardEquipe">
     <h2>Equipe da loja <span class="tag" id="tagEquipe">0 pessoas</span></h2>
     <div class="fonte" id="fonteQuadro"></div>
@@ -1648,6 +1668,22 @@ function calcLojas(){
   return [...set].sort();
 }
 let LOJAS = calcLojas();
+// 5.13.0 (pedido do RH de 29/12/2026): Loja Teste, só para o RH, para ver cenários hipotéticos de equipe (1 trainee,
+// 2 trainees sem assistente, sem gerente...). Fica só neste computador: nunca vai para o banco, não é enviada nem
+// aprovada, não entra em visão geral, relatórios nem alertas, e não aparece para lojas, supervisores e operações.
+const LOJA_TESTE = 'LOJA TESTE';
+const ehTeste = l => l===LOJA_TESTE;
+function podeLojaTeste(){ return rhReal() && !SOU_SUP && !window.__VER_COMO && !window.__SO_CONSULTA && !VISAO_GERENTE; }
+const CARGOS_TESTE = ['Gerente','Subgerente','Assistente','Auxiliar','Trainee','Vendedor','Estoquista'];
+const CENARIOS_TESTE = [
+  {nome:'Loja completa', q:{Gerente:1, Subgerente:1, Assistente:1, Trainee:1, Vendedor:6}},
+  {nome:'1 trainee', q:{Gerente:1, Assistente:1, Trainee:1, Vendedor:6}},
+  {nome:'2 trainees, sem assistente', q:{Gerente:1, Trainee:2, Vendedor:6}},
+  {nome:'Sem trainee', q:{Gerente:1, Subgerente:1, Assistente:1, Vendedor:6}},
+  {nome:'Sem gerente', q:{Subgerente:1, Assistente:1, Trainee:1, Vendedor:6}},
+  {nome:'Loja pequena', q:{Gerente:1, Trainee:1, Vendedor:3}},
+  {nome:'Loja grande', q:{Gerente:1, Subgerente:1, Assistente:2, Trainee:1, Vendedor:10}},
+];
 const CARGOS = ['Gerente','Subgerente','Assistente','Auxiliar','Trainee','Vendedor','Estoquista','Outros'];
 const CHAVE = ['Gerente','Subgerente'];                 // não folgam juntos
 const LIDER = ['Gerente','Subgerente','Assistente','Auxiliar','Trainee'];     // habilitados para abrir e fechar a loja (responsáveis)
@@ -2307,7 +2343,7 @@ async function entrar(){
   }catch(e){ console.error(e); if(SESSAO) nuvem(e.message); }
 }
 async function abrirDoBanco(loja, mes, inicial){
-  if(!API_URL || !SESSAO) return;
+  if(!API_URL || !SESSAO || ehTeste(loja)) return;   // 5.13.0: a Loja Teste nunca vem do banco
   // até o banco responder, a situação da escala é desconhecida: o gerente não edita
   if(S.loja===loja && S.mes===mes && (!SITUACAO || SITUACAO._k!==loja+'|'+mes)){ SITUACAO = {status:'carregando', _k:loja+'|'+mes, t:Date.now()}; renderSituacao(); }
   try{
@@ -2343,6 +2379,7 @@ function pedirReaberturaQuadro(loja, mes){
 // escala de outro mês da mesma loja (semanas que atravessam o mês)
 async function buscarMesRemoto(loja, mes){
   if(!API_URL || !SESSAO) throw new Error('sem sessão');
+  if(ehTeste(loja)) return null;
   const j = await api('escala.get', {loja, mes}); return j.escala && j.escala.estado ? j.escala.estado : null;
 }
 // regras de jornada: valem para todas as lojas, o RH altera
@@ -2369,7 +2406,7 @@ async function salvarBase(){
   catch(e){ console.error(e); toast(e.message || 'Não consegui salvar a base no portal'); return false; }
 }
 function salvarEscalaBanco(){
-  if(!API_URL || !SESSAO) return;
+  if(!API_URL || !SESSAO || ehTeste(S.loja)) return;   // 5.13.0: Loja Teste fica só neste computador
   clearTimeout(tNuvem); nuvemPend = true;
   tNuvem = setTimeout(enviarEscalaBanco, 1500);
 }
@@ -2380,6 +2417,7 @@ function enviarEscalaBanco(){
     tNuvem = null;
     // 5.7.0: enquanto a escala desta loja/mês ainda está vindo do banco, não grava nada por cima (espera e tenta de novo)
     if(SITUACAO && SITUACAO.status==='carregando' && SITUACAO._k===S.loja+'|'+S.mes && Date.now() - (SITUACAO.t||0) < 20000){ tNuvem = setTimeout(enviarEscalaBanco, 1000); return; }
+    if(ehTeste(S.loja)){ nuvemPend = false; return; }
     const corpo = {loja:S.loja, mes:S.mes, salvoEm:S.salvoEm||Date.now(), resumo:resumoAtual, estado:JSON.parse(JSON.stringify(S))};
     // histórico de alterações: o que mudou desde o último salvamento (quem alterou, o Apps Script tira da sessão)
     const kH = corpo.loja+'|'+corpo.mes, antH = BASE_NUVEM[kH], orig = tirarOrigem();
@@ -2574,7 +2612,7 @@ document.addEventListener('click', async e=>{
 window.FLUXO_CARREGANDO = {};
 const FLUXO_TENTOU = new Set();
 async function carregarFluxo(loja, mes){
-  if(!API_URL || !SESSAO || !loja) return;
+  if(!API_URL || !SESSAO || !loja || ehTeste(loja)) return;
   mes = mes || S.mes;
   let j = null;
   try{ j = await api('fluxo.get', {loja, mes}); if(S.loja===loja && S.mes===mes){ FLUXO[loja] = j.fluxo || null; render(true); } }catch(e){ console.error(e); return; }
@@ -2603,7 +2641,7 @@ async function autoAtualizarRH(){
 }
 /* ---------- índice de vendas por vendedor (só índices: os valores de venda não saem do Apps Script) ---------- */
 async function carregarVendas(loja, mes){
-  if(!API_URL || !SESSAO || !loja) return;
+  if(!API_URL || !SESSAO || !loja || ehTeste(loja)) return;
   mes = mes || S.mes;
   try{ const j = await api('vendas.get', {loja, mes}); if(S.loja===loja && S.mes===mes){ VENDAS[loja] = j.vendas || null; render(true); } }catch(e){ console.error(e); }
 }
@@ -2675,7 +2713,7 @@ function bloqueioEdicao(){
 }
 function renderSituacao(){
   const card = $('cardSituacao'); if(!card) return;
-  if(!API_URL || !SESSAO){ card.style.display = 'none'; return; }
+  if(!API_URL || !SESSAO || (S && ehTeste(S.loja))){ card.style.display = 'none'; return; }   // 5.13.0: Loja Teste não tem envio nem aprovação
   card.style.display = '';
   if(SITUACAO && SITUACAO.status==='carregando'){ $('sitTopo').innerHTML = '<span class="nuvem">Carregando a situação da escala…</span>'; $('sitAcoes').innerHTML = ''; $('sitPassos').innerHTML = ''; $('sitDica').textContent = ''; return; }
   const st = (SITUACAO && SITUACAO.status) || 'rascunho', gestor = SOU_RH;
@@ -2825,7 +2863,7 @@ document.addEventListener('click', async e=>{
     restaurarVersao(+v.dataset.versao);
     return;
   }
-  const b = e.target.closest('[data-sit]'); if(!b) return;
+  const b = e.target.closest('[data-sit]'); if(!b || ehTeste(S.loja)) return;
   const acao = b.dataset.sit, val = id => $(id) ? $(id).value.trim() : '';
   const motivo = acao==='pedir' ? val('sitPedido') : acao==='reprovarPedido' ? val('sitResposta') : val('sitMotivo');
   if(acao==='devolver' && !motivo){ toast('Escreva o motivo da devolução'); $('sitMotivo').focus(); return; }
@@ -2924,6 +2962,7 @@ async function importarEscalas(arquivo){
   if(!await confirmar('Importar escalas', `${ok.length} escala(s) no arquivo: ${ok.map(e=>e.loja+' ('+e.mes.split('-').reverse().join('/')+')').join(', ')}.\n\nEntram como rascunho. Escala que já tem lançamentos no portal não é substituída (a vazia é).${erros.length ? '\n\nFora do arquivo: ' + erros.join('; ') : ''}`, 'Importar')) return;
   const feitas = [], puladas = [], falhas = [];
   for(const e of ok){
+    if(ehTeste(e.loja)){ puladas.push('Loja Teste (só neste computador, não vai ao portal)'); continue; }
     try{
       const atual = await api('escala.get', {loja:e.loja, mes:e.mes});
       // só não substitui escala que já tem algum lançamento; a vazia (só a equipe) é substituída
@@ -3136,7 +3175,7 @@ function presencaDot(loja){
 }
 function renderPresLoja(){
   const el = $('presLoja'); if(!el) return;
-  if(!SOU_RH || VER_COMO || !PRES || !S.loja){ el.style.display = 'none'; return; }
+  if(!SOU_RH || VER_COMO || !PRES || !S.loja || ehTeste(S.loja)){ el.style.display = 'none'; return; }
   const x = PRES[S.loja] || {online:0, visto:0, alterou:null};
   const quem = x.nome ? ' · ' + esc(x.nome) : '';
   const linha1 = x.online ? `<span class="pres-l1"><span class="pres-dot on"></span><b>${esc(S.loja)} online agora</b>${quem}</span>`
@@ -3795,14 +3834,15 @@ function salvar(semCarimbo){
   if(SOMENTE_LEITURA) return;
   if(!semCarimbo){ S.salvoEm = Date.now(); statusSalvo('salvando'); }
   clearTimeout(tSalvar);
-  if(!semCarimbo) salvarEscalaBanco();
+  const teste = ehTeste(S.loja);   // 5.13.0: Loja Teste fica só neste computador
+  if(!semCarimbo && !teste) salvarEscalaBanco();
   tSalvar = setTimeout(()=>{
     tSalvar = null;
     const ok = storeSet(chave(S.loja,S.mes), JSON.stringify(S));
     storeSet('xambre.escala5x2.ultimaEquipe.'+S.loja, JSON.stringify(S.equipe));
     storeSet('xambre.escala5x2.ultimaLoja', S.loja);
     if(!ok) statusSalvo('erro', 'nem neste navegador foi possível salvar');
-    else if(!semCarimbo) statusSalvo(nuvemPend ? 'pendente' : 'local');
+    else if(!semCarimbo) statusSalvo(teste ? 'teste' : (nuvemPend ? 'pendente' : 'local'));
     else if(!$('beSalvoT').textContent) statusSalvo('aberto');
   }, 250);
 }
@@ -3816,7 +3856,7 @@ function feriadosNacionais(y){
   return f;
 }
 // cidade da loja (engrenagem > Feriados, senão a lista do RH) e os feriados que valem nela no ano
-function cidadeDaLoja(loja){ return (PAINEL.cidades && PAINEL.cidades[loja]) || CIDADE_LOJA_PADRAO[loja] || ''; }
+function cidadeDaLoja(loja){ if(ehTeste(loja)) return (S && ehTeste(S.loja) && S.cidadeTeste) || ''; return (PAINEL.cidades && PAINEL.cidades[loja]) || CIDADE_LOJA_PADRAO[loja] || ''; }
 const ufDaCidade = c => (String(c||'').match(/\/([A-Z]{2})$/) || [])[1] || '';
 function dataRegra(q, y){
   if(/^\d{2}-\d{2}$/.test(q)) return q;
@@ -4537,7 +4577,7 @@ function domsAnteriores(p){
 function estadoVizinho(loja, mes){
   const k = loja+'|'+mes;
   if(!(k in VIZ)){ let o = null; try{ const raw = storeGet(chave(loja,mes)); o = raw ? JSON.parse(raw) : null; }catch(e){} VIZ[k] = o; }
-  if(!VIZ_BUSCA[k] && typeof buscarMesRemoto==='function'){
+  if(!VIZ_BUSCA[k] && !ehTeste(loja) && typeof buscarMesRemoto==='function'){
     VIZ_BUSCA[k] = true;
     Promise.resolve(buscarMesRemoto(loja, mes)).then(o=>{
       if(o && (!VIZ[k] || (o.salvoEm||0) > (VIZ[k].salvoEm||0))){ VIZ[k] = o; if(S && S.loja===loja) agendarRender(true); }   // 5.7.0: mês vizinho chegando não é alteração (sem carimbo: não grava a escala aberta)
@@ -5579,13 +5619,47 @@ function simular(){
 
 /* ================= Render ================= */
 function renderConfig(){
-  $('fLoja').innerHTML = LOJAS.map(l=>`<option ${l===S.loja?'selected':''}>${l}</option>`).join('');
+  const lsT = LOJAS.filter(l=>!ehTeste(l)).concat(podeLojaTeste() || ehTeste(S.loja) ? [LOJA_TESTE] : []);
+  $('fLoja').innerHTML = lsT.map(l=>`<option value="${esc(l)}" ${l===S.loja?'selected':''}>${ehTeste(l) ? 'Loja Teste (simulação)' : esc(l)}</option>`).join('');
+  renderTeste();
   $('fMes').value = S.mes; $('fGerente').value = S.gerente||''; $('fInicio').value = INICIO_5X2;
   $('pAbeIdeal').value = S.p.abeIdeal; S.p.abeMin = Math.max(2, S.p.abeMin||2); $('pAbeMin').value = S.p.abeMin; $('pInt').value = S.p.intMin; $('pFec').value = S.p.fecMin;
   $('pDom').value = S.p.domPct; $('pAlm').value = S.p.almMin;
 }
+// ---- 5.13.0: Loja Teste ----
+const PLURAL_CARGO = {Gerente:'gerentes', Subgerente:'subgerentes', Assistente:'assistentes', Auxiliar:'auxiliares', Trainee:'trainees', Vendedor:'vendedores', Estoquista:'estoquistas'};
+const qtdCargo = (c, n) => n + ' ' + (n===1 ? c.toLowerCase() : (PLURAL_CARGO[c] || c.toLowerCase()));
+const qtdTeste = () => { const q = {}; CARGOS_TESTE.forEach(c=>{ const el = $('ltQ_'+c); q[c] = el ? Math.max(0, Math.min(30, Math.floor(+el.value||0))) : 0; }); return q; };
+function renderTeste(){
+  const card = $('cardTeste'); if(!card) return;
+  const on = !!S && ehTeste(S.loja); card.style.display = on ? '' : 'none'; if(!on) return;
+  if(!$('ltPresets').children.length) $('ltPresets').innerHTML = CENARIOS_TESTE.map((c,i)=>`<button class="btn" type="button" data-ltc="${i}" title="${esc(Object.entries(c.q).map(([k,v])=>qtdCargo(k,v)).join(', '))}">${esc(c.nome)}</button>`).join('');
+  const atual = {}; CARGOS_TESTE.forEach(c=>atual[c] = S.equipe.filter(p=>p.cargo===c).length);
+  if(!$('ltQtd').children.length) $('ltQtd').innerHTML = CARGOS_TESTE.map(c=>`<div class="campo"><label for="ltQ_${c}">${c}</label><input type="number" id="ltQ_${c}" min="0" max="30" step="1" inputmode="numeric"></div>`).join('');
+  if(!card.contains(document.activeElement)) CARGOS_TESTE.forEach(c=>{ $('ltQ_'+c).value = atual[c]; });
+  const cids = [...new Set(Object.values(CIDADE_LOJA_PADRAO).concat(Object.values(PAINEL.cidades || {})).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  $('ltCidade').innerHTML = ['<option value="">Só feriados nacionais</option>'].concat(cids.map(c=>`<option ${c===(S.cidadeTeste||'')?'selected':''}>${esc(c)}</option>`)).join('');
+  const resumo = CARGOS_TESTE.filter(c=>atual[c]).map(c=>qtdCargo(c, atual[c])).join(' · ');
+  const outros = S.equipe.filter(p=>!CARGOS_TESTE.includes(p.cargo)).length;
+  $('ltResumo').textContent = S.equipe.length ? 'Equipe atual: ' + resumo + (outros ? ' · ' + outros + ' outro(s)' : '') + '. Depois de montar, dá para editar cada pessoa no quadro "Equipe da loja", lançar pedidos e mexer na grade como em qualquer loja.' : 'Equipe vazia: escolha um cenário pronto ou as quantidades.';
+}
+function nomeTeste(c, i, sx){ return (c==='Vendedor' && sx==='F' ? 'Vendedora' : c) + ' ' + i; }
+async function montarTeste(q){
+  if(!ehTeste(S.loja) || travada()) return;
+  const total = Object.values(q).reduce((a,b)=>a+b,0);
+  if(!total){ toast('Escolha ao menos 1 pessoa'); return; }
+  const manual = Object.entries(S.grade||{}).some(([id,l])=>Object.keys(l||{}).some(d=>!(S.auto && S.auto[id] && S.auto[id][d])));
+  if(S.equipe.length && manual && !await confirmar('Montar outra equipe', 'A Loja Teste deste mês tem lançamentos feitos à mão. Montar a nova equipe apaga a equipe, os pedidos e a grade atuais da Loja Teste (só dela).', 'Montar')) return;
+  const modo = $('ltSexo').value; let k = 0; const eq = [];
+  CARGOS_TESTE.forEach(c=>{ for(let i=1; i<=(q[c]||0); i++){ const sx = modo==='M' ? 'M' : modo==='F' ? 'F' : (k++ % 2 ? 'F' : 'M'); eq.push({id:uid(), nome:nomeTeste(c, i, sx), cargo:c, sexo:sx, turno:'ROT'}); } });
+  origem('Loja Teste: cenário'); S.equipe = eq; S.grade = {}; S.auto = {}; S.pedidos = [];
+  const ger = eq.find(p=>p.cargo==='Gerente'); S.gerente = ger ? ger.nome : ''; $('fGerente').value = S.gerente;
+  gerar(); renderEquipe(); render(); renderTeste();
+  toast(`Loja Teste: ${total} pessoa(s) e escala gerada`);
+}
 function renderSync(){
   const box = $('syncBox'), fonte = $('fonteQuadro');
+  if(ehTeste(S.loja)){ fonte.textContent = ''; box.innerHTML = '<div class="sync ne"><span>i</span><span class="t"><b>Loja Teste:</b> equipe de simulação, montada no quadro "Cenário da Loja Teste" ou aqui embaixo (nome, cargo, sexo e turno). Não vem do quadro de colaboradores.</span></div>'; return; }
   if(!HC){ fonte.textContent = ''; box.innerHTML = '<div class="sync ne"><span>i</span><span class="t">Base do quadro não carregada. Use <b>Carregar base do quadro</b>, no topo, para a equipe vir do quadro, ou cadastre a equipe aqui.</span></div>'; return; }
   const hc = hcLoja(S.loja, S.mes);
   fonte.textContent = `Fonte: ${HC.fonte} · aba ${hc ? NOME_MES(hc.mesFonte) : '—'} · atualizado em ${HC.gerado_em}`;
@@ -5607,15 +5681,18 @@ function renderEquipe(){
   completarSexo(S);
   renderSync(); renderPedidos();
   $('tagEquipe').textContent = S.equipe.length + (S.equipe.length===1?' pessoa':' pessoas');
+  renderTeste();
   if(!S.equipe.length){ $('equipeBox').innerHTML = '<div class="vazio">Nenhum colaborador ainda. Adicione a equipe ou importe a planilha de escala atual.</div>'; return; }
   const turnoOpts = v => [['ROT','Rotativo'],['ABE','Fixo · Abertura'],['INT','Fixo · Intermediário'],['FEC','Fixo · Fechamento']].map(([k,n])=>`<option value="${k}" ${v===k?'selected':''}>${n}</option>`).join('');
   const sexoOpts = v => [['','Informar…'],['F','Feminino'],['M','Masculino']].map(([k,n])=>`<option value="${k}" ${v===k?'selected':''}>${n}</option>`).join('');
-  $('equipeBox').innerHTML = `<table class="eq"><thead><tr><th style="width:30%">Nome</th><th>Cargo</th><th>Turno</th><th>Quadro</th><th style="width:40px"></th></tr></thead><tbody>${
+  const tst = ehTeste(S.loja);   // 5.13.0: na Loja Teste o sexo é escolhido aqui (vale para a regra de domingo)
+  $('equipeBox').innerHTML = `<table class="eq"><thead><tr><th style="width:30%">Nome</th><th>Cargo</th>${tst ? '<th>Sexo</th>' : ''}<th>Turno</th><th>${tst ? 'Origem' : 'Quadro'}</th><th style="width:40px"></th></tr></thead><tbody>${
     S.equipe.map(p=>`<tr data-id="${p.id}">
       <td><input data-f="nome" value="${esc(p.nome)}" placeholder="Nome do colaborador" aria-label="Nome"></td>
       <td><select data-f="cargo" aria-label="Cargo">${CARGOS.map(c=>`<option ${c===p.cargo?'selected':''}>${c}</option>`).join('')}</select></td>
+      ${tst ? `<td><select data-f="sexo" aria-label="Sexo">${sexoOpts(p.sexo||'')}</select></td>` : ''}
       <td><select data-f="turno" aria-label="Turno">${turnoOpts(p.turno||'ROT')}</select></td>
-      <td class="qobs">${p.quadro ? '✓ no quadro'+(p.obsQ?' · '+esc(p.obsQ):'') : (HC?'<span style="color:var(--gx-warning)">fora do quadro</span>':'—')}</td>
+      <td class="qobs">${tst ? 'simulação' : p.quadro ? '✓ no quadro'+(p.obsQ?' · '+esc(p.obsQ):'') : (HC?'<span style="color:var(--gx-warning)">fora do quadro</span>':'—')}</td>
       <td><button class="btn fant peq" data-del="${p.id}" title="Remover" aria-label="Remover">✕</button></td></tr>`).join('')
   }</tbody></table>`;
 }
@@ -6296,6 +6373,7 @@ function statusSalvo(estado, msg){
     aberto:   ['Sem alterações pendentes', 'edite a grade para salvar'],
     salvando: ['Salvando…', 'gravando neste navegador'],
     local:    ['Salvo só neste navegador', 'não enviado ao portal · '+hora],
+    teste:    ['Loja Teste salva', 'só neste computador, não vai ao portal · '+hora],
     pendente: ['Salvo neste navegador', 'enviando ao portal…'],
     ok:       ['Salvo no portal', 'confirmado hoje às '+hora],
     erro:     ['Não salvou no portal', (msg || 'as alterações estão só neste navegador') + ' · tentar de novo']
@@ -6355,6 +6433,7 @@ function trocarLojaMes(loja, mes){
   Object.keys(VIZ).forEach(k=>delete VIZ[k]); Object.keys(VIZ_BUSCA).forEach(k=>delete VIZ_BUSCA[k]);
   S = carregar(loja, mes); diaSel = 1; aplicarQuadroAuto(); renderConfig(); renderEquipe(); render(true);
   if(mudouMes){ renderLegenda(); renderRegrasDinamicas(); }
+  if(ehTeste(loja)){ if(typeof renderSituacao==='function') renderSituacao(); if(mudouMes) assinarVG(); return; }   // 5.13.0: nada vem do banco
   abrirDoBanco(loja, mes); if(mudouMes) assinarVG();
   if(typeof carregarFluxo==='function') carregarFluxo(loja, mes);
   if(typeof carregarVendas==='function') carregarVendas(loja, mes);
@@ -6498,6 +6577,12 @@ $('syncBox').addEventListener('click', e=>{
   if(!e.target.closest('#btnSync') || travada()) return;
   sincronizar(); renderEquipe(); render(); toast('Equipe atualizada pelo quadro');
 });
+$('cardTeste').addEventListener('click', e=>{
+  const b = e.target.closest('[data-ltc]');
+  if(b){ const c = CENARIOS_TESTE[+b.dataset.ltc]; const q = {}; CARGOS_TESTE.forEach(k=>{ q[k] = c.q[k] || 0; $('ltQ_'+k).value = q[k]; }); montarTeste(q); return; }
+  if(e.target.closest('#ltMontar')) montarTeste(qtdTeste());
+});
+$('ltCidade').addEventListener('change', e=>{ if(!ehTeste(S.loja) || travada()){ renderTeste(); return; } S.cidadeTeste = e.target.value; render(true); salvar(); toast(e.target.value ? 'Feriados de ' + e.target.value + ' na Loja Teste' : 'Loja Teste só com feriados nacionais'); });
 $('btnAddPessoa').addEventListener('click', ()=>{
   if(travada()) return;
   S.equipe.push({id:uid(), nome:'', cargo:'Vendedor', sexo:'', turno:'ROT'});
@@ -6636,7 +6721,7 @@ const NAV = [
 ];
 const NAV_ITENS = NAV.filter(n=>n.length>1);
 // em que tela(s) fica cada bloco da página; o que não está aqui aparece em todas (bloqueio, avisos do topo)
-const VISTA_DE = {cardCalGer:'folgasger', cardHist:'historico', cardAlter:'config', cardMovimento:'fluxo', cardLoja:'escala geral intel sim fluxo', cardSituacao:'escala', kpis:'escala', cardAnalise:'escala', cardEquipe:'escala', cardPedidos:'escala', cardGrade:'escala', cardContest:'escala', cardDia:'escala', cardDiag:'escala', cardFluxo:'escala', cardVG:'geral', cardIntel:'intel', cardSim:'sim', cardAcessos:'acessos', cardAvisos:'avisos', cardRegras:'config'};
+const VISTA_DE = {cardCalGer:'folgasger', cardHist:'historico', cardAlter:'config', cardMovimento:'fluxo', cardLoja:'escala geral intel sim fluxo', cardSituacao:'escala', cardTeste:'escala', kpis:'escala', cardAnalise:'escala', cardEquipe:'escala', cardPedidos:'escala', cardGrade:'escala', cardContest:'escala', cardDia:'escala', cardDiag:'escala', cardFluxo:'escala', cardVG:'geral', cardIntel:'intel', cardSim:'sim', cardAcessos:'acessos', cardAvisos:'avisos', cardRegras:'config'};
 const NOME_VISTA = {escala:'Escala da loja', fluxo:'Fluxo e vendedores', geral:'Visão geral', folgasger:'Folgas dos gerentes', intel:'Inteligência de Escalas', sim:'Simulador de headcount', avisos:'Alertas para as lojas', acessos:'Acessos', historico:'Histórico de alterações', config:'Configurações'};
 let VISTA = (()=>{ try{ return localStorage.getItem('xambre.escala5x2.vista') || 'escala'; }catch(e){ return 'escala'; } })();
 function marcarVistas(){
@@ -6778,7 +6863,7 @@ $('regrasBox').addEventListener('change', e=>{
   const v = k==='heModo' ? e.target.value : Math.max(0, parseFloat(e.target.value)||0);
   aplicarRegras(Object.assign({}, REGRAS, {[k]:v})); salvarRegras(); render(); toast('Regra atualizada para todas as lojas');
 });
-function alternarVisao(){ VISAO_GERENTE = !VISAO_GERENTE; renderEquipe(); render(true); aplicarVisao(); setVista(VISAO_GERENTE ? 'escala' : VISTA); }
+function alternarVisao(){ if(!VISAO_GERENTE && S && ehTeste(S.loja)){ toast('A Loja Teste é só do RH: escolha uma loja real para ver como o gerente'); return; } VISAO_GERENTE = !VISAO_GERENTE; renderConfig(); renderEquipe(); render(true); aplicarVisao(); setVista(VISAO_GERENTE ? 'escala' : VISTA); }
 $('btnVisao').addEventListener('click', alternarVisao);
 $('faixaVisao').addEventListener('click', e=>{ if(e.target.id==='faixaVoltar') alternarVisao(); });
 $('rgPadrao').addEventListener('click', ()=>{ if(!ehRH()) return; aplicarRegras({}); salvarRegras(); render(); toast('Regras de volta ao padrão'); });
