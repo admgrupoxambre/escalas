@@ -72,6 +72,9 @@ main{max-width:1600px;margin:0 auto;padding:24px 32px 32px;display:flex;flex-dir
 
 /* Equipe */
 table.eq{width:100%;border-collapse:collapse}
+/* 5.12.0: no celular a tabela da equipe rola dentro do quadro (texto longo do quadro não alarga a página) */
+#equipeBox{max-width:100%;overflow-x:auto}
+table.eq td.qobs{overflow-wrap:anywhere}
 table.eq th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--gx-muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--gx-border)}
 table.eq td{padding:5px 8px;border-bottom:1px solid var(--gx-border)}
 table.eq input,table.eq select{height:32px;border:1px solid var(--gx-border);border-radius:6px;padding:0 8px;width:100%;background:var(--gx-surface)}
@@ -201,6 +204,10 @@ td.nome-cel .cg{display:block;font-size:10px;color:var(--gx-muted);font-weight:5
 @media print{.raio-bt{display:none}}
 /* 5.7.1: dia de shopping fechado bloqueado na grade */
 table.grade td.cel.fech{cursor:not-allowed}
+/* 5.12.0: terça fixa do gerente (jan/2027 em diante): bloqueada, com cadeado no canto */
+table.grade td.cel.tfixa{cursor:not-allowed}
+table.grade td.cel.tfixa::after{content:"";position:absolute;top:2px;right:2px;width:6px;height:8px;opacity:.85;pointer-events:none;background-color:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'%3E%3Cpath d='M3 8V5.5a4 4 0 0 1 8 0V8' fill='none' stroke='%23000' stroke-width='2'/%3E%3Crect x='1' y='8' width='12' height='9' rx='2' fill='%23000'/%3E%3C/svg%3E") no-repeat center/contain;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'%3E%3Cpath d='M3 8V5.5a4 4 0 0 1 8 0V8' fill='none' stroke='%23000' stroke-width='2'/%3E%3Crect x='1' y='8' width='12' height='9' rx='2' fill='%23000'/%3E%3C/svg%3E") no-repeat center/contain}
+@media print{table.grade td.cel.tfixa::after{opacity:.6}}
 @media print{table.grade td.cel.fech{background-image:none}}
 /* 5.7.0: Ajustar um período (raio por período) */
 .per-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 8px;padding:8px 12px;border:1px solid var(--gx-border);border-radius:12px;background:var(--gx-surface-2, transparent)}
@@ -1591,6 +1598,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
         <li>Sempre um <b>responsável</b> (habilitado para abertura e fechamento: gerente, subgerente, assistente, auxiliar ou trainee) na abertura, no fechamento e no salão durante os almoços.</li>
         <li>Segunda-feira o <b>gerente</b> trabalha no turno da manhã (abertura).</li>
         <li>O <b>gerente não folga</b> de segunda nem de sexta-feira.</li>
+        <li id="regraGer5x2">A partir de <b>janeiro/2027</b> o <b>gerente</b> (cargo de confiança) segue a <b>5x2</b>: folga <b>fixa na terça-feira</b> (célula bloqueada, com cadeado: ninguém altera) + <b>1 folga à escolha</b> na semana. Até dezembro/2026, 6x1.</li>
         <li>Gerente de folga: o <b>trainee</b> fica no turno da tarde e faz o <b>fechamento</b>.</li>
         <li>Trainee ou subgerente de folga: um <b>assistente</b> pode fazer a <b>abertura</b>.</li>
         <li>Gerente, subgerente, trainee, assistente e auxiliar <b>nunca folgam no mesmo dia</b> da semana.</li>
@@ -1654,9 +1662,18 @@ const REG = {
 const TURNOS_6X1 = {ABE:['09:50','18:10'], INT:['11:50','20:10'], FEC:['13:40','22:00']};
 const H_6X1 = 7 + 20/60;
 const fatorDia = x => REG[x.reg].fator;
-const reg6Pessoa = p => !!p && p.cargo==='Gerente';
+// 5.12.0 (pedido do RH de 29/12/2026): a partir de jan/2027 o gerente (cargo de confiança) entra na 5x2, com a folga da
+// TERÇA-FEIRA FIXA (célula bloqueada: ninguém muda, nem o gerador) + 1 folga à escolha na semana. Antes disso segue a 6x1.
+const GER_5X2_DESDE = '2027-01-01';
+const reg6Pessoa = (p, iso) => !!p && p.cargo==='Gerente' && (iso || (S && S.mes ? S.mes + '-01' : '')) < GER_5X2_DESDE;
+const ger5x2 = (p, iso) => !!p && p.cargo==='Gerente' && !!iso && iso >= GER_5X2_DESDE;
+// terça-feira do gerente (a partir de jan/2027) que não é dia de shopping fechado: folga fixa
+const tercaFixa = (p, x) => !!x && x.dow===2 && !x.fechado && ger5x2(p, x.iso);
 function X6(x){ if(x.reg==='6x1') return x; if(!x.__r6) Object.defineProperty(x, '__r6', {value: Object.assign({}, x, {reg:'6x1'}), enumerable:false}); return x.__r6; }
-const XP = (p, x) => reg6Pessoa(p) ? X6(x) : x;
+const XP = (p, x) => reg6Pessoa(p, x && x.iso) ? X6(x) : x;
+// 5.12.0: máximo de dias seguidos. Gerente na 5x2: até o limite da 6x1 (6; o descanso vem no 7º dia), porque com a terça fixa
+// e sem folga na segunda e no sábado, o domingo de folga sempre deixa 6 dias (qua → seg) até a terça seguinte.
+const maxSeqP = (p, x) => p && x && ger5x2(p, x.iso) ? Math.max(REG['5x2'].maxSeq, REG['6x1'].maxSeq) : REG[XP(p,x).reg].maxSeq;
 // cargo de confiança (art. 62, II, da CLT): sem controle de jornada; a programação serve à cobertura e aos benefícios
 const confianca = p => !!p && p.cargo==='Gerente';
 const OBS_CONF = 'Cargo de confiança (art. 62, II, da CLT), sem controle de jornada. A programação deste colaborador serve apenas para organizar a cobertura da loja e calcular benefícios (vale-transporte e vale-refeição).';
@@ -1875,11 +1892,17 @@ function hcDoMes(mes){
 }
 function hcLoja(loja, mes){ const h = hcDoMes(mes); return h && h.lojas[loja] ? Object.assign({mesFonte:h.mes}, h.lojas[loja]) : null; }
 const NOME_MES = k => { const [y,m] = k.split('-').map(Number); return MESES[m-1]+' '+y; };
+// 5.11.0: o motivo do desligamento vem do quadro ("Pedido: 23/12" → pediu demissão em 23/12); a data é o último dia na escala
+function textoDeslig(q){
+  const dm = q.aviso.slice(8,10)+'/'+q.aviso.slice(5,7), m = (DESLIG_PREFIXOS.find(([, t])=>String(q.obs||'').startsWith(t)) || [])[1];
+  if(!m || m==='Aviso prévio') return 'aviso prévio até '+dm;
+  return (m==='Pediu demissão' ? 'pediu demissão' : m.toLowerCase())+' em '+dm;
+}
 function obsQuadro(q){
   const o = [];
   if(q.origem) o.push('transferido da '+q.origem+(q.transfEm ? ' em '+q.transfEm.slice(8,10)+'/'+q.transfEm.slice(5,7) : ''));
   if(q.admissao) o.push('admissão '+q.admissao.slice(8,10)+'/'+q.admissao.slice(5,7));
-  else if(q.aviso) o.push('aviso prévio até '+q.aviso.slice(8,10)+'/'+q.aviso.slice(5,7));
+  else if(q.aviso) o.push(textoDeslig(q));
   else if(q.obs && q.obs.replace('***','').trim()) o.push('quadro: '+q.obs.replace('***','').trim());
   return o.join(' · ');
 }
@@ -1963,9 +1986,16 @@ function diffQuadro(){
     && !p.saida && !(p.saidaSemData && !((saidaDaLoja(p, hc)||{}).ini)));
   const mudancas = [];
   for(const p of S.equipe){ const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q) continue;
-    if(CARGOS.includes(q.cargo) && q.cargo!==p.cargo) mudancas.push({p, campo:'cargo', de:p.cargo, para:q.cargo});
+    if(!q.semCargo && CARGOS.includes(q.cargo) && q.cargo!==p.cargo) mudancas.push({p, campo:'cargo', de:p.cargo, para:q.cargo});
     if(q.sexo && (!p.sexo || (p.sexoNome && p.sexo!==q.sexo))) mudancas.push({p, campo:'sexo', de:p.sexo||'', para:q.sexo}); }
-  return {hc, novos, saidas, mudancas};
+  // 5.11.0: quem continua no quadro mas ganhou data de desligamento ("Pedido: 23/12", aviso, lista DESLIGAMENTOS):
+  // os dias depois da data ainda têm algo lançado (turno, folga ou vazio) → a linha precisa ser ajustada sozinha
+  const [y,m] = S.mes.split('-').map(Number), n = new Date(y,m,0).getDate(), iso = d => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const desligs = [];
+  for(const p of S.equipe){ const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q || !q.aviso) continue;
+    const g = S.grade[p.id] || {};
+    for(let d=1; d<=n; d++) if(iso(d) > q.aviso && g[d]!=='FQ'){ desligs.push({p, q}); break; } }
+  return {hc, novos, saidas, mudancas, desligs};
 }
 function sincronizar(){
   const D = diffQuadro(); if(!D) return;
@@ -2000,17 +2030,20 @@ function codigoLoja(marca, num){ const m = semAcento(marca).toUpperCase(), n = p
 function lojaDeTexto(v){ if(vazio(v)) return null; const t = String(v).trim();
   let m = t.match(/^\s*(AUTHENTIC\s+FEET|ARTWALK|MAGIC\s+FEET)\s*0*(\d+)/i); if(m) return codigoLoja(m[1], m[2]);
   m = t.match(/^\s*(AF|AW|MF)\s*0*(\d+)\s*$/i); if(m) return codigoLoja(m[1], m[2]); return null; }
+const DESLIG_PREFIXOS = [['AVISO','Aviso prévio'],['PEDIDO','Pediu demissão'],['TERMINO','Término de contrato'],['DESLIGUE','Desligamento'],['DESLIGAD','Desligamento'],['DESLIGAMENTO','Desligamento'],['JUSTA CAUSA','Justa causa'],['DEMISSAO','Demissão'],['ACORDO','Acordo de desligamento'],['RESCISAO','Rescisão']];
 const CARGO_MAP = {GERENTE:'Gerente',SUBGERENTE:'Subgerente',TRAINEE:'Trainee',VENDEDOR:'Vendedor',VENDEDORA:'Vendedor',ESTOQUISTA:'Estoquista',ASSISTENTE:'Assistente',AUXILIAR:'Auxiliar'};
 function limpaCargo(v){ let t = String(v||'').trim(), obs = '';
   if(t.includes(':')){ const i = t.indexOf(':'); obs = t.slice(i+1).trim(); t = t.slice(0,i).trim(); }
   if(t.includes('***')){ t = t.replace(/\*\*\*/g,'').trim(); obs = ('*** '+obs).trim(); }
   const k = semAcento(t).toUpperCase();
-  if(k.startsWith('AVISO')) return [null, ('Aviso prévio '+obs).trim()];
-  return [CARGO_MAP[k] || (t ? t.charAt(0).toUpperCase()+t.slice(1).toLowerCase() : null), obs]; }
+  // 5.11.0: desligamento escrito no lugar do cargo ("Pedido: 23/12", "Término: 17/7", "Desligue: 2/7", "Aviso: 26/12"...)
+  // → sem cargo (o da escala fica) e a data é o último dia na escala; o 3º item marca que é desligamento
+  for(const [pre, txt] of DESLIG_PREFIXOS) if(k.startsWith(pre)) return [null, (txt+' '+obs).trim(), true];
+  return [CARGO_MAP[k] || (t ? t.charAt(0).toUpperCase()+t.slice(1).toLowerCase() : null), obs, false]; }
 // dd/mm → AAAA-MM-DD. Na aba de dezembro, datas de janeiro e fevereiro são do ano seguinte (e na de janeiro, novembro e dezembro são do anterior).
 let MES_ABA = 0;
 function anoDaData(mesData, ano){ if(MES_ABA>=11 && mesData<=2) return ano+1; if(MES_ABA && MES_ABA<=2 && mesData>=11) return ano-1; return ano; }
-function dataMes(txt, ano){ const m = String(txt||'').match(/(\d{1,2})\/(\d{1,2})/); return m ? `${anoDaData(+m[2], ano)}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}` : null; }
+function dataMes(txt, ano){ const m = String(txt||'').match(/(\d{1,2})\s*\/+\s*(\d{1,2})/); return m ? `${anoDaData(+m[2], ano)}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}` : null; }
 const dataDM = (d, m, ano) => `${anoDaData(+m, ano)}-${String(+m).padStart(2,'0')}-${String(+d).padStart(2,'0')}`;
 const titulo = t => String(t).toLowerCase().replace(/(^|\s)\S/g, c=>c.toUpperCase());
 function lerMesQuadro(L, ano){
@@ -2027,9 +2060,9 @@ function lerMesQuadro(L, ano){
       nome = String(nome).trim(); if(/^\d+$/.test(nome)) break;
       if(nome.toUpperCase().includes('[VAGA]')){ vagas++; continue; }
       let origem = null; const mo = nome.match(/^\s*(\d+)\s*→\s*(.+)$/); if(mo){ origem = mo[1]; nome = mo[2].trim(); }
-      const [cg, obs] = limpaCargo(cargo);
+      const [cg, obs, deslig] = limpaCargo(cargo);
       // transferido ("18 → Fulano", cargo "Vendedor: 19/11"): a data é o 1º dia na loja nova
-      equipe.push({nome:titulo(nome), cargo:cg||'Vendedor', origem, obs, aviso: obs.startsWith('Aviso') ? dataMes(obs, ano) : null, transfEm: origem && !obs.startsWith('Aviso') ? dataMes(obs, ano) : null});
+      equipe.push({nome:titulo(nome), cargo:cg||'Vendedor', semCargo:!cg, origem, obs, deslig:!!deslig, aviso: deslig ? dataMes(obs, ano) : null, transfEm: origem && !deslig ? dataMes(obs, ano) : null});
     }
     if(equipe.length) lojas[loja] = {shopping, equipe, vagas, ferias:[], afastados:[], desligados:[]};
   }
@@ -2045,7 +2078,7 @@ function lerMesQuadro(L, ano){
       else if(tipo==='deslig'){
         // "Aviso: 26/12", "Pedido 10/12"...: a pessoa sai da escala depois da data (se o bloco da loja ainda não marcou)
         const dt = dataMes(info, ano), q = lojas[loja].equipe.find(x=>mesmaPessoa(x.nome, nome));
-        if(dt && q && !q.aviso){ q.aviso = dt; if(!q.obs) q.obs = 'Desligamento '+info; }
+        if(dt && q && !q.aviso){ q.aviso = dt; q.deslig = true; if(!q.obs) q.obs = 'Desligamento '+info; }
         // fica guardado mesmo depois que o RH tira a pessoa do bloco da loja (a escala mantém a pessoa até a data)
         if(dt) lojas[loja].desligados.push({nome, data:dt});
       }
@@ -2064,7 +2097,7 @@ function lerMesQuadro(L, ano){
       for(let c=0;c<16;c+=4){ const loja = lojaDeTexto(cel(rr,c)); const st = semAcento(cel(rr,c+3)||'').toUpperCase(); if(loja && st.startsWith('ADMITID')) admitidos.push([loja, String(cel(rr,c+1)||'')]); } }
     break; }
   for(const [loja,d] of Object.entries(lojas)) for(const q of d.equipe){
-    const dt = q.obs && !q.obs.startsWith('Aviso') ? dataMes(q.obs, ano) : null;
+    const dt = q.obs && !q.deslig ? dataMes(q.obs, ano) : null;
     if(dt && admitidos.some(([lj,nm])=>lj===loja && mesmaPessoa(nm,q.nome))) q.admissao = dt;
   }
   return lojas;
@@ -3959,6 +3992,8 @@ function codPedido(tipo, d){ if(!/^HE/.test(tipo)) return tipo; const x = diasDo
 const txtFechado = ds => `dia(s) ${ds.join(', ')}: shopping fechado (dia bloqueado, anulado na grade)`;
 function addPedido(pid, tipo, dias, obs){
   const fech = dias.filter(d=>diaFechado(d)); dias = dias.filter(d=>!diaFechado(d));   // 5.7.1
+  const ter = dias.filter(d=>tercaTravada(pid, d)); dias = dias.filter(d=>!tercaTravada(pid, d));   // 5.12.0
+  if(ter.length) toast(`Pedido sem o(s) dia(s) ${ter.join(', ')}: terça é a folga fixa do gerente (célula bloqueada)`);
   if(!dias.length) return null;
   origem('Pedido');
   if(travada()) return null;
@@ -4362,6 +4397,17 @@ function validar(){
       else dSeq = [];
       if(c && isTrab(c) && c!=='DOM' && !semHorario(c)) prob.push(`dia ${x.d} é domingo: usar DOM ou FO`);
     }
+    // 5.12.0: gerente na 5x2 (jan/2027 em diante): terça fixa + 1 folga à escolha em cada semana cheia
+    if(p.cargo==='Gerente' && dias.some(x=>ger5x2(p, x.iso))){
+      for(const x of dias) if(tercaFixa(p, x)){ const c = g(p.id,x.d); if(c && c!=='FO' && !isNeutro(c)) prob.push(`${txtTerca(x.d)}: está ${c}, precisa ser FO`); }
+      for(const w of ws){
+        if(!w.cheia || !w.dias.every(x=>ger5x2(p, x.iso))) continue;
+        const cs = w.dias.map(x=>g(p.id,x.d)); if(cs.some(c=>!c || isNeutro(c))) continue;
+        const nf = cs.filter(comoFO).length, rot = `${w.ini} a ${w.fim}`;
+        if(nf < 2) prob.push(`semana ${rot}: ${nf} folga(s); o gerente na 5x2 tem 2 por semana (terça fixa + 1 à escolha)`);
+        else if(nf > 2) alertas.push({tipo:'av', txt:`<b>${esc(p.nome||'Sem nome')}</b> · semana ${rot}: ${nf} folgas (o gerente na 5x2 tem 2: terça fixa + 1 à escolha)`});
+      }
+    }
     for(const x of dias){ const c=g(p.id,x.d);
       if(c==='DOM' && x.dow!==0) prob.push(`dia ${x.d}: DOM só vale aos domingos${x.dom ? ' (no feriado é INT)' : ''}`);
       else if(x.dom && x.dow!==0 && c && isTrab(c) && !semHorario(c) && TURNO_DE[c]!=='INT') prob.push(`dia ${x.d} é feriado (${x.feriado}): usar INT ou FO`); }
@@ -4550,7 +4596,7 @@ function trechosLongos(p){
   if(!S || !S.mes || !p) return [];
   const dias = diasDoMes(), ext = diasEstendidos(p, dias).filter(it=>it.fora!=='prox'), out = [];
   let run = [];
-  const fecha = () => { if(run.length){ const mx = Math.min(...run.map(it=>REG[it.x.reg].maxSeq)); if(run.length > mx && run.some(it=>!it.fora)) out.push({ini:run[0].x, fim:run[run.length-1].x, n:run.length, mx, antes:run.filter(it=>it.fora).length, dias:run.filter(it=>!it.fora).map(it=>it.x.d), excede:run[mx].x}); } run = []; };
+  const fecha = () => { if(run.length){ const mx = Math.min(...run.map(it=>maxSeqP(p, it.x))); if(run.length > mx && run.some(it=>!it.fora)) out.push({ini:run[0].x, fim:run[run.length-1].x, n:run.length, mx, antes:run.filter(it=>it.fora).length, dias:run.filter(it=>!it.fora).map(it=>it.x.d), excede:run[mx].x}); } run = []; };
   for(const it of ext){ if(naLoja(it.c)) run.push(it); else fecha(); }
   fecha();
   return out;
@@ -4562,7 +4608,7 @@ function avisoVirada(){
   const dias = diasDoMes(), mA = mesDelta(S.mes,-1), lis = [];
   for(const p of S.equipe){
     const k = seqAnterior(p); if(!k) continue;
-    const mx = REG[XP(p, dias[0]).reg].maxSeq, margem = mx - k; if(margem > 2) continue;
+    const mx = maxSeqP(p, dias[0]), margem = mx - k; if(margem > 2) continue;
     // primeira folga (ou ausência) do mês
     const f = dias.find(x=>!naLoja(g(p.id,x.d))), ate = Math.max(1, margem + 1);
     const ok = f && f.d <= ate;
@@ -4643,7 +4689,7 @@ function jornadaPessoa(p, dias){
     const it = ext[i];
     if(naLoja(it.c)){
       if(!seq){ ini = it; avisou = false; } seq++;
-      const mx = REG[it.x.reg].maxSeq;
+      const mx = maxSeqP(p, it.x);
       if(seq > mx && !it.fora && !avisou && (avisou = true)) probs.push(`mais de ${mx} dias seguidos de trabalho a partir de ${dm(ini.x)}${ini.fora?' (inclui dias do mês anterior)':''}${ext.slice(i-mx,i+1).some(z=>isHE(z.c))?', contando a hora extra na folga':''}`);
     } else seq = 0;
     const ant = ext[i-1];
@@ -4681,7 +4727,7 @@ function contaDia(x){
   for(const p of S.equipe){ const v = g(p.id,x.d), t = TURNO_DE[v]; if(t && c[t]){ c[t].push(p); if(ehLider(p)) c.lid[t].push(p); } else if(comoFO(v)) c.off.push(p); }
   return c;
 }
-function seqOkMes(p){ let run = seqAnterior(p); for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } else run = 0; } return true; }
+function seqOkMes(p){ let run = seqAnterior(p); for(const x of diasDoMes()){ const c = g(p.id,x.d); if(naLoja(c)){ run++; if(run > maxSeqP(p,x)) return false; } else run = 0; } return true; }
 function travadoPedido(p, d){ return (S.pedidos||[]).some(pd=>pd.pid===p.id && pd.dias.includes(d)); }
 function minimosOk(x, c){
   const P = S.p;
@@ -5005,9 +5051,9 @@ const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + Str
 function aplicarQuadroAuto(){
   if(!HC || !S || !S.loja || !S.mes) return null;
   const D = diffQuadro(); if(!D) return null;
-  if(!(D.novos.length || D.saidas.length || D.mudancas.some(m=>m.campo==='cargo'))) return null;
+  if(!(D.novos.length || D.saidas.length || D.desligs.length || D.mudancas.some(m=>m.campo==='cargo'))) return null;
   if(!escalaEditavelAgora()){
-    if(papelEditaEscala() && ['enviada','aprovada','publicada'].includes(situacaoDaEscala()) && (D.novos.length || D.saidas.length) && typeof pedirReaberturaQuadro==='function') pedirReaberturaQuadro(S.loja, S.mes);
+    if(papelEditaEscala() && ['enviada','aprovada','publicada'].includes(situacaoDaEscala()) && (D.novos.length || D.saidas.length || D.desligs.length) && typeof pedirReaberturaQuadro==='function') pedirReaberturaQuadro(S.loja, S.mes);
     return null;
   }
   const tx = t => String(t).replace(/<[^>]+>/g, ''), ehDia = t => /^Dia \d+/.test(t);
@@ -5023,6 +5069,8 @@ function aplicarQuadroAuto(){
     itens.push({tipo:'entrada', nome:q.nome, desde:ini, txt:(q.origem ? 'transferido(a) da ' + q.origem : 'entrou no quadro') + (ini ? ' em ' + ddmm(ini) : '') + ': linha incluída na escala; use o raio na linha para gerar a escala só dele(a)'}); });
   idsSaida.forEach(id=>{ const p = S.equipe.find(x=>x.id===id); if(!p) return;
     itens.push({tipo:'saida', nome:p.nome, desde:p.saida || null, txt: p.saida ? (p.obsQ + ': continua na escala até a véspera e fica sem escala a partir de ' + ddmm(p.saida)) : (p.obsQ || 'saiu do quadro sem data')}); });
+  D.desligs.forEach(({p, q})=>{ const ini = isoMais(q.aviso, 1);
+    itens.push({tipo:'saida', nome:p.nome, desde:ini, txt: textoDeslig(q) + ': continua na escala até ' + ddmm(q.aviso) + ' e fica sem escala a partir de ' + ddmm(ini) + ' (os lançamentos desses dias foram tirados)'}); });
   cargos.forEach(c=>itens.push({tipo:'cargo', nome:c.nome, desde:null, txt:'cargo mudou no quadro: ' + c.de + ' → ' + c.para}));
   const datas = itens.map(i=>i.desde).filter(Boolean).sort();
   const av = {id:'q' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), em:Date.now(), itens, impacto, desde:datas[0] || null, visto:false};
@@ -5137,6 +5185,20 @@ function travarFechados(){
   return n;
 }
 const diaFechado = d => { const x = diasDoMes()[d-1]; return x && x.fechado ? x : null; };
+// 5.12.0: terça do gerente (jan/2027 em diante) é sempre FO, lançada como fixa (não é sugestão: o gerador não move).
+// Férias, afastamento e fora do quadro ficam como estão. Linha ainda vazia (esperando o raio) fica vazia, salvo no gerador.
+function travarTercasGer(todos){
+  if(!S || !S.equipe || !S.mes) return 0;
+  const dias = diasDoMes(); let n = 0;
+  for(const p of S.equipe){
+    const ts = dias.filter(x=>tercaFixa(p, x)); if(!ts.length) continue;
+    if(!todos && !dias.some(x=>!x.fechado && g(p.id,x.d) && !isNeutro(g(p.id,x.d)))) continue;
+    for(const x of ts){ const c = g(p.id,x.d); if(c==='FO' && !(S.auto && S.auto[p.id] && S.auto[p.id][x.d])) continue; if(isNeutro(c)) continue; setG(p.id, x.d, 'FO'); n++; }
+  }
+  return n;
+}
+const tercaTravada = (pid, d) => { const p = S && S.equipe ? S.equipe.find(q=>q.id===pid) : null; return !!p && tercaFixa(p, diasDoMes()[d-1]); };
+const txtTerca = d => `dia ${d} (terça): folga fixa do gerente a partir de jan/2027 (célula bloqueada)`;
 function gerar(){
   REGRA_TURNO = new Set();
   // refaz do zero o que a sugestão anterior preencheu; lançamentos manuais e marcações do quadro ficam
@@ -5145,6 +5207,7 @@ function gerar(){
   S.auto = {};
   for(const pd of (S.pedidos||[])) if(pd.tipo!=='TRAB') pd.dias.forEach(d=>setG(pd.pid,d,codPedido(pd.tipo,d)));
   for(const x of diasDoMes()) if(x.fechado) S.equipe.forEach(p=>{ if(!isNeutro(g(p.id,x.d))) setAuto(p.id,x.d,'SF'); });
+  travarTercasGer(true);   // 5.12.0: terça do gerente já entra como a 1ª folga da semana (a 2ª o gerador escolhe)
   const dias = diasDoMes(), ws = semanas(dias), doms = dias.filter(x=>x.dow===0).map(x=>x.d), P = S.p;
   const offCount = {}, liderOff = {}, chaveOff = {}, gFolga = {};
   // fluxo relativo de cada dia (0 = dia mais vazio, 1 = mais cheio), já com as datas fortes
@@ -5259,7 +5322,7 @@ function gerar(){
           if(p.cargo==='Gerente' && x.dow===1) s += 500;   // gerente trabalha na segunda (turno da manhã)   // preserva 2 líderes (abertura e fechamento)
           if(CHAVE.includes(p.cargo) && chaveOff[x.d]>0) s += 60;
           if(ehLider(p) && !x.dom && gFolga[x.d]>0) s += 2000;   // gestão nunca folga no mesmo dia da semana
-          if(x.d - ultimaFolga(p,x.d) > REG[XP(p,x).reg].maxSeq+1) s += 1000;   // evita passar do máximo de dias seguidos
+          if(x.d - ultimaFolga(p,x.d) > maxSeqP(p,x)+1) s += 1000;   // evita passar do máximo de dias seguidos
           if(g(p.id,x.d-1)==='FO' || g(p.id,x.d+1)==='FO') s += 3;
           s += ((x.d + idx*3) % 7) * 0.1;
           if(s<bs){ bs=s; best=x; }
@@ -5276,7 +5339,7 @@ function gerar(){
       const c = g(p.id,x.d);
       if(descGer(c)){ run = []; continue; }
       run.push(x);
-      if(run.length > REG[XP(p,x).reg].maxSeq){
+      if(run.length > maxSeqP(p,x)){
         const cand = run.filter(y=>!y.ant && livre(p,y.d));
         if(!cand.length) continue;
         const custo = y => (y.dom?(domCheio(y.d)?2000:40):0) + offCount[y.d]*10 + (ehLider(p) && nLider - liderOff[y.d] <= 2 ? 400 : 0) + (ehLider(p) && !y.dom && gFolga[y.d]>0 ? 1500 : 0);
@@ -5304,7 +5367,7 @@ function gerar(){
   // troca de folgas entre dias da mesma semana para sempre ter 2 líderes (abertura e fechamento)
   const fechadoDia = d => { const x = dias[d-1]; return !x || !!x.fechado; };
   const lidTrab = d => S.equipe.filter(q=>ehLider(q) && !isFora(g(q.id,d)) && !isHE(g(q.id,d))).length;
-  const seqOk = p => { let run = SEQ_ANT[p.id]||0; for(const x of dias){ const c = g(p.id,x.d); if(descGer(c)){ run = 0; continue; } run++; if(run > REG[XP(p,x).reg].maxSeq) return false; } return true; };
+  const seqOk = p => { let run = SEQ_ANT[p.id]||0; for(const x of dias){ const c = g(p.id,x.d); if(descGer(c)){ run = 0; continue; } run++; if(run > maxSeqP(p,x)) return false; } return true; };
   if(nLider >= 2) for(const x of dias){
     if(x.dom || fechadoDia(x.d)) continue;
     let guarda = 0;
@@ -5804,6 +5867,7 @@ function modoGrade(nd){
 }
 function renderCorpo(semCarimbo){
   travarFechados();   // 5.7.1: escala antiga ou importada com código em dia de shopping fechado vira folga
+  if(!SOMENTE_LEITURA && !(typeof bloqueioEdicao==='function' && bloqueioEdicao())) travarTercasGer();   // 5.12.0: só onde dá para editar
   ordenarEquipe();
   const V = validar(); const {dias, porPessoa, cob} = V;
   const [y,m] = S.mes.split('-').map(Number);
@@ -5843,7 +5907,8 @@ function renderCorpo(semCarimbo){
     h += `<tr><td class="fixo nome-cel" title="${esc(p.nome)}${confianca(p)?' · '+esc(OBS_CONF):''}">${raio}${esc(p.nome||'Sem nome')}<span class="cg">${MG.semCargo && p.cargo ? esc(p.cargo)+' · ' : ''}${confianca(p) ? '<span class="selo-conf">Cargo de confiança</span>' : esc(sub)}</span></td>${MG.semCargo ? '' : `<td class="fixo2">${esc(p.cargo)}</td>`}`;
     for(const x of dias){
       const c = x.fechado ? 'SF' : g(p.id,x.d), k = COD[c], hr = confianca(p) ? '' : horarioGrade(c,x), pdx = pedDia[p.id] && pedDia[p.id][x.d];   // dia fechado: célula anulada para todos
-      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''} ${perCls(x.d)} ${x.fechado?'fech':''}"${x.fechado?` aria-disabled="true" data-fech="${esc(x.fechado)}"`:''} data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}${x.fechado?' · '+esc(x.fechado)+': shopping fechado, dia bloqueado (anulado na grade)':''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
+      const tf = tercaFixa(p, x) && c==='FO';   // 5.12.0: terça fixa do gerente
+      h += `<td class="cel ${k?k.cls:'vaz'} ${x.dom?'domcol':''} ${iniSem(x)?'ini-sem':''} ${ini5(x)?'ini-5x2':''} ${pdx?'ped':''} ${perCls(x.d)} ${x.fechado?'fech':''} ${tf?'tfixa':''}"${x.fechado?` aria-disabled="true" data-fech="${esc(x.fechado)}"`:''}${tf?' aria-disabled="true" data-tfixa="1"':''} data-id="${p.id}" data-d="${x.d}" title="${esc(p.nome)} · ${x.d}/${m} (${DIAS_SEM[x.dow]}, ${x.reg})${k?' · '+esc(HORARIO_NA_GRADE ? k.desc : k.desc.replace(/\s*\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/,''))+(hr?' '+hr:''):''}${pdx?' · pedido: '+esc(pdx):''}${x.fechado?' · '+esc(x.fechado)+': shopping fechado, dia bloqueado (anulado na grade)':''}${tf?' · terça: folga fixa do gerente (bloqueada)':''}">${k?esc(k.rot):''}${hr?`<span class="h">${hr.split('–')[0]}</span>`:''}</td>`;
     }
     const st = r.status==='OK'?'ok':(r.status==='AJUSTAR'?'er':'inc');
     const foT = r.cont.FO;
@@ -6476,6 +6541,7 @@ function pintar(td){
   const id = td.dataset.id, d = +td.dataset.d;
   const fx = diaFechado(d);
   if(fx){ if(!AVISO_FECHADO){ AVISO_FECHADO = true; setTimeout(()=>{ AVISO_FECHADO = false; }, 1500); toast(`Dia ${d}: shopping fechado (${fx.fechado}). Dia bloqueado: fica anulado na grade para todos.`); } return; }
+  if(tercaTravada(id, d)){ if(!AVISO_FECHADO){ AVISO_FECHADO = true; setTimeout(()=>{ AVISO_FECHADO = false; }, 1500); toast(txtTerca(d) + '. A outra folga da semana é à escolha.'); } return; }
   if(pincel && !codAtivo(pincel)){ toast('Esse código foi desligado nas Configurações'); pintando = false; return; }
   let cod = pincel;
   if(pincel==='HE'){ const x = diasDoMes()[d-1]; cod = x && x.dow===0 ? 'HED' : (x && x.dom ? 'HEI' : 'HE'+turnoHE); }
@@ -6704,6 +6770,7 @@ $('btnSimReset').addEventListener('click', ()=>{ SIM_ALVO = null; renderSim(); }
 $('diagBox').addEventListener('click', e=>{
   const b = e.target.closest('[data-diag]'); if(!b) return;
   const a = DIAG_ACOES[+b.dataset.diag]; if(!a || travada()) return;
+  if(a.mud.some(([id,d])=>tercaTravada(id,d))){ toast('Essa alternativa mexe na terça fixa do gerente (bloqueada): não foi aplicada'); return; }
   origem('Alternativa aplicada'); a.mud.forEach(([id,d,c])=>setG(id,d,c)); render(); toast('Alternativa aplicada');
 });
 $('regrasBox').addEventListener('change', e=>{
@@ -6869,7 +6936,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, lerQuadroAba(L, ano, aba){ MES_ABA = aba; try{ return lerMesQuadro(L, ano); } finally { MES_ABA = 0; } }, textoDeslig, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, addPedido, travarTercasGer, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
