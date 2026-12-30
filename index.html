@@ -192,6 +192,8 @@ td.st{min-width:96px;font-weight:700;font-size:11px}
 td.st.ok{background:#E8F5EC;color:var(--gx-success)}
 td.st.er{background:#FDECEC;color:var(--gx-danger);cursor:help}
 td.st.inc{background:var(--gx-bg);color:var(--gx-muted)}
+table.grade tr.sep-aus td{background:var(--gx-surface-2);color:var(--gx-text-2);font-size:11px;font-weight:600;padding:5px 8px;border-top:2px solid var(--gx-border);text-align:left;white-space:nowrap}
+table.grade tr.sep-aus td.fixo{background:var(--gx-surface-2);color:var(--gx-text)}
 tr.cob td{background:#fafafa;font-weight:600}
 tr.cob td.fixo,tr.cob td.fixo2{background:#fafafa}
 tr.cob.tot td{background:var(--gx-primary-soft)}
@@ -613,10 +615,25 @@ table.sim td.n,table.sim th.n{text-align:right}.sim-m{color:var(--gx-success);fo
 /* engrenagem: painel de Configurações (5.1.0) */
 .cfg-fundo{position:fixed;inset:0;background:rgba(10,12,16,.42);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);z-index:70;display:none}
 .cfg-fundo.on{display:block}
+/* 5.15.0: a janela de confirmação abre por cima das Configurações (antes ficava atrás e não dava para clicar) */
+.modal-bg{z-index:90}
 .cfg-painel{position:fixed;top:0;right:0;bottom:0;width:min(1040px,100%);z-index:71;display:flex;flex-direction:column;background:var(--gx-surface);color:var(--gx-text);
   box-shadow:-20px 0 60px -20px rgba(0,0,0,.45);transform:translateX(104%);visibility:hidden;transition:transform .22s ease,visibility .22s}
 .cfg-painel.aberto{transform:none;visibility:visible}
 .cfg-topo{display:flex;align-items:flex-start;gap:12px;padding:22px 26px 10px}.cfg-topo>div{flex:1}
+.cfg-portal{display:flex;align-items:center;gap:12px;margin:0 26px 8px;padding:10px 14px;border:1px solid var(--gx-border);border-radius:12px;background:var(--gx-surface-2)}
+.cfg-portal>div{display:flex;flex-direction:column;gap:2px;font-size:13px}.cfg-portal>div span{color:var(--gx-text-2);font-size:12px}
+.cfg-portal.desl{border-color:var(--gx-danger)}
+.chave{position:relative;flex:0 0 auto;width:46px;height:26px;border-radius:13px;border:0;padding:0;cursor:pointer;background:var(--gx-success);transition:background .15s}
+.chave[aria-checked="false"]{background:var(--gx-muted)}
+.chave .chave-bola{position:absolute;top:3px;left:23px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
+.chave[aria-checked="false"] .chave-bola{left:3px}
+.chave:focus-visible{outline:2px solid var(--gx-primary);outline-offset:2px}.chave:disabled{opacity:.6;cursor:wait}
+.portal-fechado{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--gx-bg)}
+.portal-fechado>div{max-width:420px;text-align:center;padding:28px;border:1px solid var(--gx-border);border-radius:16px;background:var(--gx-surface);color:var(--gx-text)}
+.portal-fechado h2{margin:0 0 8px;font-size:20px}.portal-fechado p{margin:0 0 6px;color:var(--gx-text-2);font-size:14px}
+.faixa-fechado{position:sticky;top:0;z-index:50;margin:0 0 10px;padding:8px 14px;border-radius:10px;background:#DC2626;color:#fff;font-size:13px;font-weight:600;text-align:center}
+.faixa-fechado button{margin-left:10px;border:1px solid #fff;background:transparent;color:#fff;border-radius:8px;padding:2px 10px;cursor:pointer;font:inherit}
 .cfg-topo h2{margin:0;font-size:24px;letter-spacing:-.4px}.cfg-topo p{margin:4px 0 0;color:var(--gx-text-2);font-size:13px}
 .cfg-abas{display:flex;gap:6px;padding:4px 26px 12px;overflow-x:auto;border-bottom:1px solid var(--gx-linha);scrollbar-width:none}
 .cfg-aba{flex:none;border:0;border-radius:999px;padding:8px 14px;font:600 13.5px/1 var(--gx-font,inherit);background:rgba(118,118,128,.12);color:var(--gx-text);cursor:pointer;white-space:nowrap}
@@ -1643,6 +1660,7 @@ table.grade.sem-cargo td.fixo .cg{white-space:nowrap;overflow:hidden;text-overfl
 <div class="cfg-fundo" id="cfgFundo"></div>
 <section class="cfg-painel" id="cfgPainel" role="dialog" aria-modal="true" aria-label="Configurações" aria-hidden="true">
   <header class="cfg-topo"><div><h2>Configurações</h2><p>Valem para todos os acessos. Só o RH (nível total) altera.</p></div><button class="ico-bt" id="cfgFechar" type="button" aria-label="Fechar">✕</button></header>
+  <div class="cfg-portal" id="cfgPortal"><button type="button" class="chave" id="cfgPortalChave" role="switch" aria-checked="true" aria-labelledby="cfgPortalRot"><span class="chave-bola"></span></button><div><b id="cfgPortalRot">Plataforma visível para todos</b><span id="cfgPortalTx">Ligada: lojas, supervisores e operações usam normalmente.</span></div></div>
   <nav class="cfg-abas" id="cfgAbas" role="tablist"></nav>
   <div class="cfg-corpo" id="cfgCorpo"></div>
   <footer class="cfg-rodape"><button class="btn" type="button" id="cfgCancelar">Cancelar</button><button class="btn prim" type="button" id="cfgSalvar">Salvar</button></footer>
@@ -1937,7 +1955,20 @@ function hcLoja(loja, mes){
   if(h.mes < mes){ const ini = mes + '-01';
     const saiu = q => (q.aviso && q.aviso < ini) || (d.desligados||[]).some(x=>x.data && x.data < ini && mesmaPessoa(x.nome, q.nome));
     d.equipe = (d.equipe||[]).filter(q=>!saiu(q)); }
+  // 5.15.0: quem está em ação trabalhista (bloco AFASTAMENTOS do quadro) não aparece na escala
+  d.acaoTrab = (d.afastados||[]).filter(acaoTrab).map(a=>a.nome);
+  if(d.acaoTrab.length){ const fora = q => d.acaoTrab.some(n=>mesmaPessoa(n, q.nome));
+    d.equipe = (d.equipe||[]).filter(q=>!fora(q)); d.afastados = (d.afastados||[]).filter(a=>!acaoTrab(a)); d.ferias = (d.ferias||[]).filter(q=>!fora(q)); }
   return d;
+}
+const acaoTrab = a => /TRABALHIST/.test(String((a && a.motivo) || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase());
+// tira da escala aberta quem está em ação trabalhista no quadro do mês (vale também para escalas já salvas)
+function tirarAcaoTrab(){
+  if(!S || !S.equipe || !HC || ehTeste(S.loja)) return 0;
+  const hc = hcLoja(S.loja, S.mes); if(!hc || !hc.acaoTrab.length) return 0;
+  const sai = S.equipe.filter(p=>hc.acaoTrab.some(n=>mesmaPessoa(n, p.nome))); if(!sai.length) return 0;
+  sai.forEach(p=>{ S.equipe = S.equipe.filter(x=>x.id!==p.id); delete S.grade[p.id]; if(S.auto) delete S.auto[p.id]; S.pedidos = (S.pedidos||[]).filter(x=>x.pid!==p.id); });
+  return sai.length;
 }
 const NOME_MES = k => { const [y,m] = k.split('-').map(Number); return MESES[m-1]+' '+y; };
 // 5.11.0: o motivo do desligamento vem do quadro ("Pedido: 23/12" → pediu demissão em 23/12); a data é o último dia na escala
@@ -1946,13 +1977,27 @@ function textoDeslig(q){
   if(!m || m==='Aviso prévio') return 'aviso prévio até '+dm;
   return (m==='Pediu demissão' ? 'pediu demissão' : m.toLowerCase())+' em '+dm;
 }
-function obsQuadro(q){
-  const o = [];
-  if(q.origem) o.push('transferido da '+q.origem+(q.transfEm ? ' em '+q.transfEm.slice(8,10)+'/'+q.transfEm.slice(5,7) : ''));
-  if(q.admissao) o.push('admissão '+q.admissao.slice(8,10)+'/'+q.admissao.slice(5,7));
-  else if(q.aviso) o.push(textoDeslig(q));
-  else if(q.obs && q.obs.replace('***','').trim()) o.push('quadro: '+q.obs.replace('***','').trim());
+// 5.15.0: "transferido da 12" e "admissão DD/MM" só aparecem no mês em que aconteceram; no mês seguinte, se a pessoa
+// continua na loja, somem (transferência sem data: some quando a pessoa já estava nesta loja no quadro do mês anterior)
+function mesAnterior(mes){ const [y,m] = mes.split('-').map(Number); return m===1 ? (y-1)+'-12' : y+'-'+String(m-1).padStart(2,'0'); }
+function estavaNaLoja(loja, mes, nome){ const d = HC && HC.meses[mes] && HC.meses[mes][loja]; return !!(d && (d.equipe||[]).some(x=>mesmaPessoa(x.nome, nome))); }
+function obsQuadro(q, mes, loja){
+  mes = mes || (S && S.mes) || ''; loja = loja || (S && S.loja) || '';
+  const ini = mes ? mes + '-01' : '', o = [];
+  const transfAgora = q.origem && (!ini || (q.transfEm ? q.transfEm >= ini : !estavaNaLoja(loja, mesAnterior(mes), q.nome)));
+  if(transfAgora) o.push('transferido da '+q.origem+(q.transfEm ? ' em '+q.transfEm.slice(8,10)+'/'+q.transfEm.slice(5,7) : ''));
+  if(q.admissao && (!ini || q.admissao >= ini)) o.push('admissão '+q.admissao.slice(8,10)+'/'+q.admissao.slice(5,7));
+  else if(!q.admissao && q.aviso) o.push(textoDeslig(q));
+  else if(!q.admissao && q.obs && q.obs.replace('***','').trim()) o.push('quadro: '+q.obs.replace('***','').trim());
   return o.join(' · ');
+}
+// o detalhe mostrado na equipe é refeito com o quadro do mês aberto (o gravado na escala pode ser de outro mês)
+function obsVisivel(p){
+  if(p.saida || p.saidaSemData || !HC) return p.obsQ || '';
+  const hc = hcLoja(S.loja, S.mes), q = hc && hc.equipe.find(x=>mesmaPessoa(x.nome, p.nome));
+  if(!q) return p.obsQ || '';
+  // mês ainda sem aba própria no quadro: a observação escrita no quadro é do mês anterior, não aparece
+  return obsQuadro(hc.mesFonte && hc.mesFonte < S.mes ? Object.assign({}, q, {obs:''}) : q, S.mes, S.loja);
 }
 // Sugestão de sexo pelo primeiro nome (só quando a Sólides não trouxe). Sempre marcada para o gerente confirmar.
 const NOMES_F = new Set(('ISABEL RAQUEL RUTH MIRIAM INGRID KAREN KARIN HELEN HELLEN ELLEN ELEN ESTER ESTHER QUEREN CARMEN CARMEM YASMIN JASMIN ' +
@@ -2030,7 +2075,7 @@ function diffQuadro(){
   const novos = hc.equipe.filter(q=>!S.equipe.some(p=>mesmaPessoa(p.nome,q.nome)));
   const afast = (hc.afastados||[]).map(a=>a.nome).concat((hc.ferias||[]).map(f=>f.nome));
   // quem já teve a saída marcada não aparece de novo (quem ficou sem data volta a aparecer quando o quadro trouxer a data)
-  const saidas = naEscala.filter(p=>p.quadro && p.nome && !hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome))
+  const saidas = naEscala.filter(p=>p.quadro && p.nome && !hc.equipe.some(q=>mesmaPessoa(p.nome,q.nome)) && !afast.some(a=>mesmaPessoa(a,p.nome)) && !(hc.acaoTrab||[]).some(n=>mesmaPessoa(n,p.nome))
     && !p.saida && !(p.saidaSemData && !((saidaDaLoja(p, hc)||{}).ini)));
   const mudancas = [];
   for(const p of S.equipe){ const q = hc.equipe.find(x=>mesmaPessoa(x.nome,p.nome)); if(!q) continue;
@@ -2247,12 +2292,46 @@ async function api(acao, dados){
   }finally{ if(tm) clearTimeout(tm); }
   let j; try{ j = await r.json(); }catch(e){ throw new Error('O banco do portal respondeu de um jeito inesperado (confira se o config.js tem a URL da implantação, a que termina em /exec).'); }
   if(!j.ok){
+    // 5.15.0: plataforma desligada pelo RH (só o RH usa até ligar de novo)
+    if(j.erro==='PORTAL_FECHADO'){ if(acao!=='login') mostrarFechado(); const e = new Error('O portal está fechado pelo RH no momento. Tente de novo mais tarde.'); e.fechado = true; throw e; }
     if(j.erro==='SESSAO_EXPIRADA'){ sair('Sua sessão expirou. Entre de novo.'); }
     if(j.erro==='SESSAO_OUTRO_DISPOSITIVO'){ sair('Seu acesso foi usado em outro computador ou celular, e esta sessão foi encerrada. O acesso é pessoal e intransferível: se não foi você, troque a senha ou avise o RH.'); j.erro = 'Sessão encerrada'; }
     const e = new Error(j.erro==='SESSAO_EXPIRADA' ? 'Sessão expirada' : (j.erro || 'Erro no banco do portal')); e.conflito = !!j.conflito; throw e;
   }
   return j;
 }
+// 5.15.0: tela de "portal fechado" (quem não é RH). Confere a cada 15 s e volta sozinho quando o RH liga.
+let TIMER_FECHADO = null;
+function mostrarFechado(){
+  if($('portalFechado')) return;
+  clearInterval(timerVG); clearInterval(timerNotif);
+  const d = document.createElement('div'); d.id = 'portalFechado'; d.className = 'portal-fechado'; d.setAttribute('role', 'alert');
+  d.innerHTML = '<div><h2>Portal fechado no momento</h2><p>O RH desligou a plataforma temporariamente.</p><p>Esta tela volta sozinha assim que o RH ligar de novo.</p></div>';
+  document.body.appendChild(d);
+  TIMER_FECHADO = setInterval(async ()=>{ try{ const r = await (await fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({acao:'portal.estado'})})).json(); if(r && r.ok && !r.fechado){ clearInterval(TIMER_FECHADO); location.reload(); } }catch(e){} }, window.__FECHADO_MS || 15000);
+}
+// RH: interruptor nas Configurações (vale na hora, fora do rascunho do Salvar) e faixa enquanto estiver desligada
+let PORTAL_FECHADO = false;
+function renderPortalChave(){
+  const ch = $('cfgPortalChave'), tx = $('cfgPortalTx'), box = $('cfgPortal');
+  if(ch){ ch.setAttribute('aria-checked', PORTAL_FECHADO ? 'false' : 'true'); box.classList.toggle('desl', PORTAL_FECHADO);
+    tx.textContent = PORTAL_FECHADO ? 'Desligada: só o RH vê a plataforma. Lojas, supervisores e operações veem "Portal fechado" até você ligar.' : 'Ligada: lojas, supervisores e operações usam normalmente.'; }
+  let f = $('faixaFechado');
+  if(SOU_RH && PORTAL_FECHADO){ if(!f){ f = document.createElement('div'); f.id = 'faixaFechado'; f.className = 'faixa-fechado'; f.setAttribute('role', 'status'); const m = document.querySelector('main'); m.insertBefore(f, m.firstChild); }
+    f.innerHTML = 'Plataforma desligada: só o RH está vendo.<button type="button" id="faixaLigar">Ligar para todos</button>'; }
+  else if(f) f.remove();
+}
+async function trocarPortal(visivel){
+  if(!SOU_RH || window.__SO_CONSULTA || window.__VER_COMO) return;
+  if(!visivel && !await confirmar('Desligar a plataforma', 'Na hora, lojas, supervisores e operações deixam de ver qualquer coisa (aparece "Portal fechado") até você ligar de novo. Só o RH continua usando.', 'Desligar')) return;
+  const ch = $('cfgPortalChave'); if(ch) ch.disabled = true;
+  try{ const r = await api('portal.visivel', {visivel}); PORTAL_FECHADO = !r.visivel; renderPortalChave(); toast(r.visivel ? 'Plataforma ligada para todos' : 'Plataforma desligada: só o RH vê'); }
+  catch(e){ toast(e.message); } finally{ if(ch) ch.disabled = false; }
+}
+document.addEventListener('click', e=>{
+  if(e.target.closest('#cfgPortalChave')) trocarPortal(PORTAL_FECHADO);
+  else if(e.target.closest('#faixaLigar')) trocarPortal(true);
+});
 function lerSessao(){ try{ return JSON.parse(localStorage.getItem(CHAVE_SESSAO)||'null'); }catch(e){ return null; } }
 function gravarSessao(s){ try{ localStorage.setItem(CHAVE_SESSAO, JSON.stringify(s)); }catch(e){} }
 function sair(msg){
@@ -2926,7 +3005,7 @@ async function checarMesAtual(){
 }
 // admissões e desligamentos do quadro que ainda não estão na escala aberta
 function alertaQuadro(){
-  if(SOU_SUP || !S || !HC) return null;
+  if(SOU_SUP || !S || !HC || mesPassou(S.mes)) return null;
   const pend = (S.avisosQuadro || []).filter(a=>!a.visto);
   if(pend.length){ const it = pend.flatMap(a=>a.itens), imp = pend.reduce((n,a)=>n + a.impacto.length, 0);
     return {chave:'qa' + pend.map(a=>a.id).join(''), tipo:'informativo', quando:pend[pend.length-1].em, pendente:true,
@@ -3025,6 +3104,7 @@ async function puxarNotif(){
   try{
     const mesPedido = S.mes;
     NOTIF = await api('notif.get', {mes:mesPedido}); NOTIF.eventos = NOTIF.eventos || [];
+    if(SOU_RH && typeof NOTIF.portalFechado==='boolean' && NOTIF.portalFechado !== PORTAL_FECHADO){ PORTAL_FECHADO = NOTIF.portalFechado; renderPortalChave(); }
     aplicarMudancas(NOTIF.mudancas || {}, mesPedido);
     if(NOTIF.presenca) presencaAtualizar(NOTIF.presenca);
     if(NOTIF.baseEm){ if(BASE_EM_VISTA && NOTIF.baseEm !== BASE_EM_VISTA) recarregarBase(); BASE_EM_VISTA = NOTIF.baseEm; }
@@ -3081,7 +3161,7 @@ function renderQuadroAno(st){
   const ate = st.quadroAte || '', df = st.desfeito;
   if(ate){
     const ano = +ate.slice(0,4) + 1;
-    qa.innerHTML = `${chip('at','Quadro ' + ano + ' não ativo')} <span class="nuvem">As abas de ${ano} do quadro ainda não valem: de ${NOME_MES(ano + '-01')} em diante, as lojas veem a equipe de ${NOME_MES(ate)}. Quando o quadro de ${ano} estiver pronto, clique em "Ativar Quadro ${ano}".</span>`
+    qa.innerHTML = `${chip('at','Quadro ' + ano + ' não ativo')} <span class="nuvem">As abas de ${ano} do quadro ainda não valem: de ${NOME_MES(ano + '-01')} em diante, as lojas veem a equipe de ${NOME_MES(ate)}. Quando o quadro de ${ano} estiver pronto, ponha na pasta do quadro o arquivo com o nome padrão (ex.: <b>QUADRO ${ano} - JANEIRO.xlsx</b>): ele é lido e ativado sozinho, uma aba por mês (JANEIRO ${ano}, FEVEREIRO ${ano}...). Rascunhos com outro nome (ex.: "QUADRO ${ano} - Copia") não valem.</span>`
       + (df ? `<br><span class="nuvem">Mudanças do quadro de ${ano} desfeitas em ${qd(df.em)} (o que mudou desde ${qd(df.desde)}): ${df.voltaram} escala(s) voltaram à situação de antes, ${df.ajustadas} grade(s) em rascunho acertadas, ${df.avisos} aviso(s) retirados.</span>` : '')
       + `<div class="linha" style="margin-top:8px"><button class="btn prim" id="qdAtivar" type="button" data-ativo="1" data-ano="${ano}">Ativar Quadro ${ano}</button><button class="btn" id="qdDesfazer" type="button" data-ano="${ano}">Desfazer o que o Quadro ${ano} mudou</button></div>`;
   } else {
@@ -3159,7 +3239,8 @@ function itensNotif(){
     NOTIF.contestacoes.filter(c=>c.status==='aberta').forEach(c=>out.push({chave:'c'+c.id, tipo:'contest', titulo:`Contestação do RH na escala de ${mesTxt(c.mes)}`, texto:(c.dia?`Dia ${c.dia} · `:'') + (c.colaborador?c.colaborador+' · ':'') + c.texto, quando:c.criadoEm, contest:c, pendente:true}));
   }
   const pz = prazoAuto(); if(pz) out.push(pz);
-  (NOTIF.eventos||[]).forEach(ev=>out.push({chave:'e'+ev.id, tipo:'evento', titulo:ev.texto, texto:'', quando:ev.criadoEm, pendente:false, irEv: ev.loja+'|'+ev.mes, st:ev.tipo}));
+  // 5.15.0: aviso de mudança do quadro de mês que já passou some quando o mês vira
+  (NOTIF.eventos||[]).filter(ev=>!(ev.tipo==='quadro' && mesPassou(ev.mes)) && !(ev.tipo==='rascunho' && mesPassou(ev.mes) && /por causa do quadro/.test(ev.texto||''))).forEach(ev=>out.push({chave:'e'+ev.id, tipo:'evento', titulo:ev.texto, texto:'', quando:ev.criadoEm, pendente:false, irEv: ev.loja+'|'+ev.mes, st:ev.tipo}));
   if(typeof ALERTA_MES_ATUAL!=='undefined') ALERTA_MES_ATUAL.forEach(a=>out.push(a));
   const aq = alertaQuadro(); if(aq) out.push(aq);
   return out.sort((a,b)=>b.quando-a.quando);
@@ -3512,6 +3593,7 @@ function abrirCfg(aba){
   if(!SOU_RH || window.__SO_CONSULTA) return;
   CFG_RASC = clonar(PAINEL); CFG_LOJAS = clonar(LOJAS_INFO || {}); CFG_ABA = aba || CFG_ABA;
   $('cfgFundo').classList.add('on'); $('cfgPainel').classList.add('aberto'); $('cfgPainel').setAttribute('aria-hidden', 'false');
+  if(typeof renderPortalChave==='function') renderPortalChave();
   renderCfg();
 }
 function fecharCfg(salvo){
@@ -5187,9 +5269,11 @@ function gerarDesde(ini){
   let mud = 0; ids.forEach(id=>{ for(let d=d0; d<=n; d++) if(((antesG[id] || {})[d] || '') !== ((S.grade[id] || {})[d] || '')) mud++; });
   return mud;
 }
+// 5.15.0: aviso de mudança do quadro de um mês que já passou some sozinho quando o mês vira
+const mesPassou = mes => !!mes && mes < hojeISO().slice(0,7);
 function renderAvisosQuadro(){
   const box = $('quadroAvisos'); if(!box) return;
-  const pend = (S && S.avisosQuadro || []).filter(a=>!a.visto);
+  const pend = (S && !mesPassou(S.mes) && S.avisosQuadro || []).filter(a=>!a.visto);
   const qd = t => new Date(t).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
   box.innerHTML = pend.map(a=>{
     const rf = dataRefazer(a), saiu = a.itens.some(i=>i.tipo==='saida');
@@ -5738,7 +5822,7 @@ function renderEquipe(){
       <td><select data-f="cargo" aria-label="Cargo">${CARGOS.map(c=>`<option ${c===p.cargo?'selected':''}>${c}</option>`).join('')}</select></td>
       ${tst ? `<td><select data-f="sexo" aria-label="Sexo">${sexoOpts(p.sexo||'')}</select></td>` : ''}
       <td><select data-f="turno" aria-label="Turno">${turnoOpts(p.turno||'ROT')}</select></td>
-      <td class="qobs">${tst ? 'simulação' : p.quadro ? '✓ no quadro'+(p.obsQ?' · '+esc(p.obsQ):'') : (HC?'<span style="color:var(--gx-warning)">fora do quadro</span>':'—')}</td>
+      <td class="qobs">${tst ? 'simulação' : p.quadro ? '✓ no quadro'+(obsVisivel(p)?' · '+esc(obsVisivel(p)):'') : (HC?'<span style="color:var(--gx-warning)">fora do quadro</span>':'—')}</td>
       <td><button class="btn fant peq" data-del="${p.id}" title="Remover" aria-label="Remover">✕</button></td></tr>`).join('')
   }</tbody></table>`;
 }
@@ -5933,7 +6017,14 @@ function regraFolgaTurnos(x){
   return out;
 }
 const ORDEM_CARGO = {Gerente:0, Subgerente:1, Trainee:2, Assistente:3, Auxiliar:4};
-function ordenarEquipe(){ if(S && S.equipe) S.equipe.sort((a,b)=>(ORDEM_CARGO[a.cargo] ?? 9) - (ORDEM_CARGO[b.cargo] ?? 9)); }
+// 5.15.0: quem passa o mês todo de férias ou afastado (só FÉR, AF ou fora do quadro, sem dia de trabalho) vai para o rodapé
+function ausenteNoMes(p){
+  if(!S || !S.grade) return false; const g = S.grade[p.id] || {}, n = diasDoMes().length; let aus = 0;
+  for(let d=1; d<=n; d++){ const c = g[d]; if(c==='FER' || c==='AF') aus++; else if(c!=='FQ' && c!=='SF') return false; }
+  return aus > 0;
+}
+function ordenarEquipe(){ if(S && S.equipe){ const r = new Map(S.equipe.map(p=>[p.id, ausenteNoMes(p) ? 1 : 0]));
+  S.equipe.sort((a,b)=>(r.get(a.id) - r.get(b.id)) || ((ORDEM_CARGO[a.cargo] ?? 9) - (ORDEM_CARGO[b.cargo] ?? 9))); } }
 // Tela parada: o redesenho muda a altura dos quadros (análise, avisos, situação...). Guarda o quadro que está no meio
 // da tela e, depois de redesenhar, devolve ele ao mesmo lugar (a página não "pula" a cada clique na grade).
 function ancoraTela(){
@@ -5991,6 +6082,7 @@ function modoGrade(nd){
 function renderCorpo(semCarimbo){
   travarFechados();   // 5.7.1: escala antiga ou importada com código em dia de shopping fechado vira folga
   if(!SOMENTE_LEITURA && !(typeof bloqueioEdicao==='function' && bloqueioEdicao())) travarTercasGer();   // 5.12.0: só onde dá para editar
+  tirarAcaoTrab();
   ordenarEquipe();
   const V = validar(); const {dias, porPessoa, cob} = V;
   const [y,m] = S.mes.split('-').map(Number);
@@ -6022,8 +6114,11 @@ function renderCorpo(semCarimbo){
   const podeEd = !SOMENTE_LEITURA && !(typeof bloqueioEdicao==='function' && bloqueioEdicao());
   const podeRaio = podeEd && S.equipe.some(q=>dias.every(x=>g(q.id,x.d)));
   const PER = periodoSync(), perTx = PER ? (PER.d0===PER.d1 ? `${PER.d0}/${m}` : `${PER.d0}/${m} a ${PER.d1}/${m}`) : '';
+  let rodape = false;
   for(const p of S.equipe){
     const r = porPessoa[p.id];
+    if(!rodape && ausenteNoMes(p)){ rodape = true;
+      h += `<tr class="sep-aus"><td class="fixo" colspan="${MG.semCargo?1:2}">Férias e afastados</td><td colspan="${dias.length + nRes}">sem nenhum dia de trabalho no mês</td></tr>`; }
     const sub = [p.turno&&p.turno!=='ROT'?'fixo '+TURNOS[p.turno].nome.toLowerCase():'rotativo'].filter(Boolean).join(' · ');
     const raio = PER && podeEd ? `<button type="button" class="raio-bt per" data-raiop="${p.id}" title="Ajustar só ${esc(p.nome||'Sem nome')} de ${perTx} (o resto não muda)" aria-label="Ajustar só ${esc(p.nome||'Sem nome')} de ${perTx}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>`
       : podeRaio && dias.some(x=>!g(p.id,x.d)) ? `<button type="button" class="raio-bt" data-raio="${p.id}" title="Gerar a escala só de ${esc(p.nome||'Sem nome')} (os outros não mudam)" aria-label="Gerar a escala só de ${esc(p.nome||'Sem nome')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>` : '';
@@ -7067,7 +7162,7 @@ $('fImport').addEventListener('change', async e=>{ origem('Importação de plani
 });
 
 /* ================= Ganchos de teste (só com ?teste no endereço) ================= */
-if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, hcLoja, mesmaPessoa, get QUADRO_ATE(){ return QUADRO_ATE; }, set QUADRO_ATE(v){ QUADRO_ATE = v; }, lerQuadroAba(L, ano, aba){ MES_ABA = aba; try{ return lerMesQuadro(L, ano); } finally { MES_ABA = 0; } }, textoDeslig, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, addPedido, travarTercasGer, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
+if(/[?&]teste\b/.test(location.search)) window.__T = {get S(){ return S; }, renderAvisosQuadro, obsVisivel, ausenteNoMes, tirarAcaoTrab, render, hcLoja, mesmaPessoa, get QUADRO_ATE(){ return QUADRO_ATE; }, set QUADRO_ATE(v){ QUADRO_ATE = v; }, lerQuadroAba(L, ano, aba){ MES_ABA = aba; try{ return lerMesQuadro(L, ano); } finally { MES_ABA = 0; } }, textoDeslig, compararVersao, seqAnterior, trechosLongos, gerarPeriodo, get PERIODO(){ return PERIODO; }, feriadosDaLoja, cidadeDaLoja, dataRegra, horas, sincronizar, diffQuadro, get PAINEL(){ return PAINEL; }, aplicarPainel, codAtivo, get COD(){ return COD; }, get pincel(){ return pincel; }, set S(v){ S = v; }, validar, diagnostico, gerar, g, diasDoMes, render, addPedido, travarTercasGer, get FLUXO(){ return FLUXO; }, get VENDAS(){ return VENDAS; }, get HC(){ return HC; }, sinaisVendas, distribuirVendedores, idxVend, analisarFluxo, setVista, get VISTA(){ return VISTA; }};
 
 /* ================= Login ================= */
 let senhaDigitada = '';
